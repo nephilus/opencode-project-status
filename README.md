@@ -164,15 +164,21 @@ Behavior:
   unavailable). It then opens `ui.dialog.prompt` titled with the row subject
   and placeholder "What do you want to do with this project?", separate from
   the main TUI composer. On submit it sends
-  `${subject}\nStatus: ${status}\n${description}\n\n${input}` to the active
-  session through `client.session.generate` and updates only that row's
+  `${subject}\nStatus: ${status}\n${description}\n\n${input}` as a real user
+  turn through `client.session.prompt({ sessionID, text, delivery: "queue" })`
+  (the session prompt endpoint, not the one-shot `session.generate`
+  side-question API) and updates only that row's
   `metadata.lastDispatch = { at, sessionID }` (all other fields and metadata
-  keys are preserved, and the board write stays atomic). Cancel at the row
-  select or input prompt shows an info toast and sends nothing; an unmatched
-  select value shows a warning with the value; a host with neither select nor
-  prompt dialog shows an error toast; empty input shows an info toast; a
-  non-session route shows a warning toast; a `session.generate` error shows an
-  error toast and leaves the board unchanged.
+  keys are preserved, and the board write stays atomic). The API's delivery
+  enum accepts `steer` or `queue` and defaults to `steer` when omitted; the
+  plugin passes `queue` so a submission mid-turn is admitted and delivered when
+  the current work finishes. Cancel at the row select or input prompt shows an
+  info toast and sends nothing; an unmatched select value shows a warning with
+  the value; a host with neither select nor prompt dialog shows an error toast;
+  empty input shows an info toast; a non-session route shows a warning toast; a
+  missing `session.prompt` shows "The session prompt API is unavailable." as an
+  error toast with no fallback to `session.generate`; a `session.prompt` error
+  shows an error toast and leaves the board unchanged.
 - **Rendering** — header `Project status · N` in bold accent, width-matched `─`
   divider in the border color, one blank line, then filtered rows in board
   order as glyph-marked project blocks (`✗` error, `!` warning, `✓` success,
@@ -226,6 +232,7 @@ VERIFY_RUN_ID=20261221-opencode-project-status-initial \
   bash .agents/skills/verify-opencode-project-status/scripts/verify.sh all
 ```
 
-Live OpenCode server/TUI runtime loading, live TUI screenshots, and applying
-the install to a real `~/.config/opencode` are owner host steps and NOT VERIFIED
-in the sandbox.
+Live OpenCode server/TUI runtime loading, live TUI screenshots, live compose
+prompt send, and applying the install to a real `~/.config/opencode` are owner
+host steps and NOT VERIFIED in the sandbox; live send is verified by the owner
+after reinstall (this repo verifies it through the fake TUI host only).

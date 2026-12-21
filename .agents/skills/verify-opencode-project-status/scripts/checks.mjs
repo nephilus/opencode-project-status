@@ -801,10 +801,12 @@ function checkOpencodeTui() {
   const composeNoSession = driveJson("COMPOSE_NOSESSION_JSON");
   const composeError = driveJson("COMPOSE_ERROR_JSON");
   const composeFallback = driveJson("COMPOSE_FALLBACK_JSON");
+  const composeNoPromptApi = driveJson("COMPOSE_NOPROMPTAPI_JSON");
   const composeSelectedRow = composeBoard?.rows?.find((row) => row.id === 2);
   const composeAlphaRow = composeBoard?.rows?.find((row) => row.id === 1);
   const composeArgRow = composeArg?.board?.rows?.find((row) => row.id === 1);
   const composeErrorRow = composeError?.board?.rows?.find((row) => row.id === 1);
+  const composeNoPromptApiRow = composeNoPromptApi?.board?.rows?.find((row) => row.id === 1);
   check(
     "opencode-tui.compose.select.dispatch",
     composeSelect?.result?.ok === true &&
@@ -821,10 +823,12 @@ function checkOpencodeTui() {
       composeSelect.promptCalls?.[0]?.title === "compose-beta: active work" &&
       composeSelect.promptCalls?.[0]?.placeholder ===
         "What do you want to do with this project?" &&
-      composeSelect.generateCalls?.length === 1 &&
-      composeSelect.generateCalls[0].sessionID === "verify-session-compose" &&
-      composeSelect.generateCalls[0].prompt ===
+      composeSelect.sessionPromptCalls?.length === 1 &&
+      composeSelect.sessionPromptCalls[0].sessionID === "verify-session-compose" &&
+      composeSelect.sessionPromptCalls[0].delivery === "queue" &&
+      composeSelect.sessionPromptCalls[0].text ===
         "compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port" &&
+      composeSelect.generateCalls?.length === 0 &&
       composeSelectedRow?.subject === "compose-beta: active work" &&
       composeSelectedRow?.status === "active" &&
       composeSelectedRow?.description === "beta detail" &&
@@ -838,8 +842,9 @@ function checkOpencodeTui() {
       JSON.stringify(composeAlphaRow?.metadata) ===
         JSON.stringify({ source: "fixture", keep: "yes" }) &&
       composeSelect.toasts?.at(-1)?.variant === "success" &&
-      /#2/.test(composeSelect.toasts?.at(-1)?.message ?? ""),
-    "compose dialog select chose a visible row, prompted for its own input, sent subject/status/description plus input to session.generate, and recorded metadata.lastDispatch without clobbering row fields",
+      /#2/.test(composeSelect.toasts?.at(-1)?.message ?? "") &&
+      /^COMPOSE_SEND_API method=session\.prompt delivery=queue generateCalls=0$/m.test(driveLog),
+    "compose dialog select chose a visible row, prompted for its own input, sent subject/status/description plus input to session.prompt with queue delivery, never called session.generate, and recorded metadata.lastDispatch without clobbering row fields",
   );
   check(
     "opencode-tui.compose.arg.dispatch",
@@ -847,8 +852,11 @@ function checkOpencodeTui() {
       composeArg.result.rowId === 1 &&
       composeArg.selectCalls?.length === 1 &&
       composeArg.promptCalls?.[0]?.title === "compose-alpha: waiting" &&
-      composeArg.generateCalls?.[0]?.prompt ===
+      composeArg.sessionPromptCalls?.[0]?.sessionID === "verify-session-compose" &&
+      composeArg.sessionPromptCalls?.[0]?.delivery === "queue" &&
+      composeArg.sessionPromptCalls?.[0]?.text ===
         "compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch" &&
+      composeArg.generateCalls?.length === 0 &&
       composeArgRow?.subject === "compose-alpha: waiting" &&
       composeArgRow?.status === "pending" &&
       composeArgRow?.description === "alpha detail" &&
@@ -865,11 +873,12 @@ function checkOpencodeTui() {
       composeCancel.cancelResult.reason === "cancelled" &&
       composeCancel?.emptyResult?.ok === false &&
       composeCancel.emptyResult.reason === "empty-input" &&
+      composeCancel?.sessionPromptCalls?.length === 0 &&
       composeCancel?.generateCalls?.length === 0 &&
       composeCancel?.promptCalls?.length === 2 &&
       composeCancel?.toasts?.length === 2 &&
       composeCancel.toasts.every((toast) => toast.variant === "info"),
-    "compose cancel and blank input showed info toasts and never called session.generate",
+    "compose cancel and blank input showed info toasts and never called session.prompt or session.generate",
   );
   check(
     "opencode-tui.compose.unmatched.warning",
@@ -877,6 +886,7 @@ function checkOpencodeTui() {
       composeUnmatched.result.reason === "row-not-found" &&
       composeUnmatched?.selectCalls?.length === 1 &&
       composeUnmatched?.promptCalls?.length === 0 &&
+      composeUnmatched?.sessionPromptCalls?.length === 0 &&
       composeUnmatched?.generateCalls?.length === 0 &&
       composeUnmatched?.boardUnchanged === true &&
       composeUnmatched?.toasts?.at(-1)?.variant === "warning" &&
@@ -890,6 +900,7 @@ function checkOpencodeTui() {
       composeNoDialog.result.reason === "no-dialog" &&
       composeNoDialog?.selectCalls?.length === 0 &&
       composeNoDialog?.promptCalls?.length === 0 &&
+      composeNoDialog?.sessionPromptCalls?.length === 0 &&
       composeNoDialog?.generateCalls?.length === 0 &&
       composeNoDialog?.toasts?.at(-1)?.variant === "error",
     "compose showed an error toast when the host offered neither select nor prompt dialogs",
@@ -900,6 +911,7 @@ function checkOpencodeTui() {
       composeNoSession.result.reason === "no-session" &&
       composeNoSession?.promptCalls?.length === 0 &&
       composeNoSession?.selectCalls?.length === 0 &&
+      composeNoSession?.sessionPromptCalls?.length === 0 &&
       composeNoSession?.generateCalls?.length === 0 &&
       composeNoSession?.toasts?.[0]?.variant === "warning",
     "compose on a non-session route showed a warning toast and never opened a dialog or sent",
@@ -907,14 +919,31 @@ function checkOpencodeTui() {
   check(
     "opencode-tui.compose.error.unchanged",
     composeError?.result?.ok === false &&
-      composeError.result.reason === "generate-error" &&
-      composeError?.generateCalls?.length === 1 &&
+      composeError.result.reason === "prompt-api-error" &&
+      composeError?.sessionPromptCalls?.length === 1 &&
+      composeError?.sessionPromptCalls?.[0]?.delivery === "queue" &&
+      composeError?.generateCalls?.length === 0 &&
       composeError?.toasts?.[0]?.variant === "error" &&
       /simulated provider failure/.test(composeError?.toasts?.[0]?.message ?? "") &&
       /^COMPOSE_ERROR_BOARD_UNCHANGED=true$/m.test(driveLog) &&
       composeErrorRow?.subject === "compose-alpha: waiting" &&
       composeErrorRow?.metadata?.lastDispatch === undefined,
-    "compose generate error showed an error toast and left the board unchanged",
+    "compose session.prompt error showed an error toast, never fell back to session.generate, and left the board unchanged",
+  );
+  check(
+    "opencode-tui.compose.nopromptapi.error",
+    composeNoPromptApi?.result?.ok === false &&
+      composeNoPromptApi.result.reason === "no-prompt-api" &&
+      composeNoPromptApi?.sessionPromptCalls?.length === 0 &&
+      composeNoPromptApi?.generateCalls?.length === 0 &&
+      composeNoPromptApi?.toasts?.length === 1 &&
+      composeNoPromptApi.toasts[0].variant === "error" &&
+      composeNoPromptApi.toasts[0].message ===
+        "The session prompt API is unavailable." &&
+      /^COMPOSE_NOPROMPTAPI_BOARD_UNCHANGED=true$/m.test(driveLog) &&
+      composeNoPromptApiRow?.subject === "compose-alpha: waiting" &&
+      composeNoPromptApiRow?.metadata?.lastDispatch === undefined,
+    "compose without session.prompt showed an error toast, did not fall back to session.generate, and left the board unchanged",
   );
   check(
     "opencode-tui.compose.prompt.fallback",
@@ -922,12 +951,14 @@ function checkOpencodeTui() {
       composeFallback?.selectCalls?.length === 0 &&
       composeFallback?.promptCalls?.[0]?.title === "Project row id" &&
       composeFallback?.promptCalls?.[1]?.title === "compose-alpha: waiting" &&
-      composeFallback?.generateCalls?.[0]?.sessionID ===
+      composeFallback?.sessionPromptCalls?.[0]?.sessionID ===
         "verify-session-compose-fallback" &&
-      /fallback input$/.test(composeFallback?.generateCalls?.[0]?.prompt ?? "") &&
+      composeFallback?.sessionPromptCalls?.[0]?.delivery === "queue" &&
+      /fallback input$/.test(composeFallback?.sessionPromptCalls?.[0]?.text ?? "") &&
+      composeFallback?.generateCalls?.length === 0 &&
       composeFallback?.board?.rows?.find((row) => row.id === 1)?.metadata
         ?.lastDispatch?.sessionID === "verify-session-compose-fallback",
-    "compose fell back to a validated row-id prompt when dialog.select was unavailable",
+    "compose fell back to a validated row-id prompt when dialog.select was unavailable and sent via session.prompt",
   );
   check(
     "opencode-tui.board.modes",
