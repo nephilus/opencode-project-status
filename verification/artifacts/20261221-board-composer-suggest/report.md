@@ -142,7 +142,7 @@ COMPOSE_SUGGEST_ACCEPT text="finish the beta port" ghostHidden=true layerEnabled
 ### Visual proof
 
 - `visual-proof/verify-drive.png` — terminal-style render of the real
-  fake-host verification output (`1,404,005` bytes, PNG magic
+  fake-host verification output (`1,403,452` bytes, PNG magic
   `89504e470d0a1a0a`).
 - `visual-proof/index.md` — capture command, timestamp, source, limits.
 
