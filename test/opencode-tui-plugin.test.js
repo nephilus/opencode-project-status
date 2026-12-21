@@ -849,9 +849,9 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
       "Dev Tooling",
       "! #1 alpha",
       "  pending",
-      "● #3 gamma",
+      "● #2 gamma",
       "  active continued",
-      "✗ #5 epsilon",
+      "✗ #3 epsilon",
       "  blocked",
     ]);
     assert.ok(wide.every((line) => !line.includes("\n") && !line.includes("\t")));
@@ -874,11 +874,11 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
       "Tooling",
       "! #1 alpha",
       "  pending",
-      "● #3 gamma",
+      "● #2 gamma",
       "  active",
       "  continue",
       "  d",
-      "✗ #5",
+      "✗ #3",
       "  epsilon",
       "  blocked",
     ]);
@@ -894,7 +894,7 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
         const end = rowStarts[position + 1]?.index ?? narrowBody.length;
         return stripRowPrefix(narrowBody.slice(index, end)).replace(/\s+/g, "");
       }),
-      ["#1alphapending", "#3gammaactivecontinued", "#5epsilonblocked"],
+      ["#1alphapending", "#2gammaactivecontinued", "#3epsilonblocked"],
     );
     assert.ok(!narrowBody.includes(""));
     assert.ok(narrowBody.every((line) => !line.endsWith("…")));
@@ -1002,7 +1002,7 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
 
     const subjectContent = (subject, id) =>
       `#${id}${subject.replace(/:/g, "").replace(/\s+/g, "")}`;
-    for (const width of [12, 3, 80]) {
+    for (const width of [12, 3, 20, 80]) {
       host.setWidth(width);
       const lines = collectText(root);
       const maxWidth = contentWidth(width);
@@ -1203,21 +1203,21 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
       "✓ #1 Portstamp",
       "  idle; main 34c42bc; PR #16 merged;",
       "  verifier PASS; CI green",
-      "● #8 goalie",
+      "● #2 goalie",
       "  running",
       "",
       "Homelab",
-      "! #4 Dctlab",
+      "! #3 Dctlab",
       "  blockers parked",
       "",
       "Dev Tooling",
-      "! #2 pstack-setup",
+      "! #4 pstack-setup",
       "  awaits approval",
       "✓ #5 Injection Sentinel",
       "  PASS/merged/green",
-      "○ #7 plain",
+      "○ #6 plain",
       "  subject",
-      "✗ #9 build",
+      "✗ #7 build",
       "  failing tests",
     ]);
     assert.ok(!lines.some((line) => /Reminders|Chief runtime/.test(line)));
@@ -1243,32 +1243,50 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
     const portstampChildren = portstampLine.props.children;
     assert.equal(portstampChildren[0].type, "span");
     assert.equal(portstampChildren[0].props.style.fg, TEST_THEME.text.feedback.success.base);
-    assert.equal(portstampChildren[0].props.children.type, "b");
-    assert.equal(portstampChildren[0].props.children.props.children, "✓");
+    assert.equal(portstampChildren[0].props.children, "✓");
     assert.equal(portstampChildren[1], " ");
     assert.equal(portstampChildren[2].type, "span");
     assert.equal(portstampChildren[2].props.style.fg, TEST_THEME.text.base);
-    assert.equal(portstampChildren[2].props.children.type, "b");
-    assert.equal(portstampChildren[2].props.children.props.children, "#1 Portstamp");
+    assert.equal(portstampChildren[2].props.children, "#1 Portstamp");
+
+    // Only the panel header and category headings are bold; item lines are plain.
+    const boldNodes = collectNodes(root).filter(
+      (node) => node.type === "b" || node.type === "strong",
+    );
+    assert.equal(boldNodes.length, 4);
+    assert.ok(boldNodes.some((node) => node.props.children === "Project status · 7"));
+    for (const heading of ["Apps", "Homelab", "Dev Tooling"]) {
+      assert.ok(boldNodes.some((node) => node.props.children === heading));
+    }
+    const headingTexts = new Set(["Apps", "Homelab", "Dev Tooling"]);
+    for (const node of texts) {
+      const text = collectText(node).join("");
+      if (text === "Project status · 7" || headingTexts.has(text)) continue;
+      assert.equal(
+        collectNodes(node).some((child) => child.type === "b" || child.type === "strong"),
+        false,
+        `row line should not contain bold: ${JSON.stringify(text)}`,
+      );
+    }
 
     const detail = lineNode("  idle; main 34c42bc; PR #16 merged;");
     assert.equal(detail.props.children[0], "  ");
-    assert.equal(detail.props.children[1].props.style.fg, TEST_THEME.text.muted);
+    assert.equal(detail.props.children[1].props.style.fg, TEST_THEME.text.base);
     assert.equal(detail.props.children[1].props.children, "idle; main 34c42bc; PR #16 merged;");
     const continuation = lineNode("  verifier PASS; CI green");
     assert.equal(continuation.props.children[0], "  ");
-    assert.equal(continuation.props.children[1].props.style.fg, TEST_THEME.text.muted);
+    assert.equal(continuation.props.children[1].props.style.fg, TEST_THEME.text.base);
     assert.equal(continuation.props.children[1].props.children, "verifier PASS; CI green");
 
     const glyphFg = (text) => {
       const node = lineNode(text);
       return node.props.children[0].props.style.fg;
     };
-    assert.equal(glyphFg("! #2 pstack-setup"), TEST_THEME.text.feedback.warning.base);
-    assert.equal(glyphFg("● #8 goalie"), TEST_THEME.hue.cyan[200]);
+    assert.equal(glyphFg("! #4 pstack-setup"), TEST_THEME.text.feedback.warning.base);
+    assert.equal(glyphFg("● #2 goalie"), TEST_THEME.hue.cyan[200]);
     assert.equal(glyphFg("✓ #5 Injection Sentinel"), TEST_THEME.text.feedback.success.base);
-    assert.equal(glyphFg("✗ #9 build"), TEST_THEME.text.feedback.error.base);
-    assert.equal(glyphFg("○ #7 plain"), TEST_THEME.text.muted);
+    assert.equal(glyphFg("✗ #7 build"), TEST_THEME.text.feedback.error.base);
+    assert.equal(glyphFg("○ #6 plain"), TEST_THEME.text.muted);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1304,12 +1322,11 @@ test("TUI panel falls back to readable unstyled host defaults when theme tokens 
       ]);
       assert.deepEqual(collectColors(root), []);
       const boldNodes = collectNodes(root).filter((node) => node.type === "b");
-      assert.ok(boldNodes.length >= 5);
+      assert.equal(boldNodes.length, 3);
       assert.ok(boldNodes.some((node) => node.props.children === "Project status · 2"));
       assert.ok(boldNodes.some((node) => node.props.children === "Apps"));
-      assert.ok(boldNodes.some((node) => node.props.children === "#1 Portstamp"));
       assert.ok(boldNodes.some((node) => node.props.children === "Homelab"));
-      assert.ok(boldNodes.some((node) => node.props.children === "#2 Dctlab"));
+      assert.ok(!boldNodes.some((node) => /#[0-9]/.test(String(node.props.children))));
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });

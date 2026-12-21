@@ -111,17 +111,22 @@ for structured assertions.
   unmatched-value warning/no-dialog error/non-session/session.prompt error/
   missing session.prompt), route/session changes, styled category-grouped rendering
   with header count/divider, distinct tone glyphs (`✓ ! ✗ ● ○`) and theme colors
-  for representative rows, `#<id> <name>` bold name lines and muted detail
-  segments, two-column hanging indent, no per-row blank spacer, deleted/archived
-  and operations-row exclusion, Apps/Homelab/Dev Tooling category order,
-  reactive narrow/wide re-wrap without content loss, missing-theme
+  for representative rows, sequential `#<index> <name>` plain-weight item lines
+  with no per-segment bold (bold only on header/category headings), readable
+  base-color detail segments, two-column hanging indent, no per-row blank
+  spacer, deleted/archived and operations-row exclusion, Apps/Homelab/Dev
+  Tooling category order, strict line-width overflow guarantees at narrow
+  widths, reactive narrow/wide re-wrap without content loss, missing-theme
   fallback without hardcoded colors, missing/malformed boards, and
   watcher/session refresh. Uninstall runs twice and verifies server
   plugin/helper, unrelated TUI plugin directory, and omp/Pi sentinels survive.
   Details in `features/opencode-project-status-tui.md`.
-- `visual-proof`: assembles `verify/summary.txt` from the real logs and renders
-  `visual-proof/verify-drive.png` with `capture-proof terminal`; writes
-  `visual-proof/index.md`; checks PNG magic/size and index.
+- `visual-proof`: renders `verify/sidebar-board-render.txt` from
+  `scripts/render-sidebar-proof.mjs` (synthetic fixture at widths 30 and 42),
+  assembles `verify/summary.txt` from the real logs, captures
+  `visual-proof/sidebar-board.png` and `visual-proof/verify-drive.png` with
+  `capture-proof terminal`, writes `visual-proof/index.md`, and checks PNG
+  magic/size, content-width limits, and index.
 
 ## Evidence
 
@@ -132,10 +137,14 @@ Under `verification/artifacts/<run-id>/`:
 - `verify/steps.tsv` — timestamp, step name, exit code, exact command for every subprocess.
 - `verify/assertions.log` — every PASS/FAIL assertion with a short detail.
 - `verify/opencode-*.log`, `verify/opencode-installed-files.txt`, `verify/opencode-board-after-*.json` — installed OpenCode server plugin fake-host runs, gating (including real-shaped `chief.json` ended/nextTask denial), command output, uninstall, and board snapshots; `opencode-real-runtime.log` plus `opencode-real-runtime-server.log` record the isolated real OpenCode runtime attempt (sandbox localhost bind denial in this environment).
-- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-status.js`, `verify/opencode-tui-installed-compose.js`, `verify/opencode-tui-installed-tui.js` — installed OpenCode TUI project-status sidebar plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, Enter sends via `session.prompt`), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, sidebar host toggle off/on + board toggle off/on/auto-show, styled theme-aware header/count/divider/category headings, tone glyphs/colors, `#<id> <name>` bold name/muted detail with hanging indent, filtered/ordered category groups with hidden operations rows and no per-row blank spacer, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
+- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-status.js`, `verify/opencode-tui-installed-compose.js`, `verify/opencode-tui-installed-tui.js` — installed OpenCode TUI project-status sidebar plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, Enter sends via `session.prompt`), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, sidebar host toggle off/on + board toggle off/on/auto-show, styled theme-aware header/count/divider/category headings, tone glyphs/colors, sequential `#<index> <name>` plain-weight item lines (no per-segment row bold), readable base-color detail with hanging indent, bold header/category headings only, filtered/ordered category groups with hidden operations rows and no per-row blank spacer, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
+- `verify/sidebar-board-render.txt` — synthetic-fixture sidebar board lines at
+  widths 30 and 42 from `buildPanelModel`/`statusLines`.
 - `verify/summary.txt` — rendered source text assembled from the logs.
+- `visual-proof/sidebar-board.png` — rendered terminal proof of the width 30
+  and 42 sidebar board output.
 - `visual-proof/verify-drive.png` — rendered terminal proof of real output.
-- `visual-proof/index.md` — file description, capture command, timestamp, limits.
+- `visual-proof/index.md` — file descriptions, capture commands, timestamps, limits.
 
 Every check comes from the installed OpenCode server plugin loaded by the fake
 V2 host, the installed OpenCode TUI sidebar board plugin loaded by the fake TUI host, or
@@ -147,13 +156,16 @@ makes network requests.
 
 ## Visual proof
 
-`drive visual-proof` captures `verify/summary.txt` (real fake-host drive
-output, board JSON, gating logs, install/uninstall logs, and the isolated real
-OpenCode attempt) to `visual-proof/verify-drive.png` using
-`~/.agents/pstack/enforce/capture-proof terminal`, and writes
-`visual-proof/index.md` with the exact capture command, timestamp, source, and
-limits. The PNG is a terminal-style render of the verification output, not a
-live OpenCode TUI screenshot. Live OpenCode TUI runtime loading/rendering and
+`drive visual-proof` renders `verify/sidebar-board-render.txt` with
+`scripts/render-sidebar-proof.mjs` (synthetic fixture at widths 30 and 42),
+captures it to `visual-proof/sidebar-board.png`, and captures
+`verify/summary.txt` (real fake-host drive output, board JSON, gating logs,
+install/uninstall logs, and the isolated real OpenCode attempt) to
+`visual-proof/verify-drive.png` using
+`~/.agents/pstack/enforce/capture-proof terminal`; it writes
+`visual-proof/index.md` with exact capture commands, timestamps, sources, and
+limits. The PNGs are terminal-style renders, not live OpenCode TUI
+screenshots. Live OpenCode TUI runtime loading/rendering and
 live `~/.config/opencode` apply are NOT VERIFIED here. The isolated real
 OpenCode runtime attempt in this sandbox fails before serving with the exact
 denial `Standalone server exited before reporting readiness` and
@@ -177,6 +189,7 @@ when a feature fails.
 - `.agents/skills/verify-opencode-project-status/scripts/opencode-drive.mjs` — fake OpenCode V2 server host shim: imports the installed plugin, registers through `ctx.tool.transform`/`ctx.command.transform`, and executes the tool/command with an isolated session id.
 - `.agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs` — fake OpenCode V2 TUI host shim: imports the installed TUI `tui.js` default plugin, validates real slot placement/context APIs, drives host `<leader>b` sidebar hide/show and session-route auto-show/`<leader>d` toggle, renders the `sidebar.content` contribution with host sidebar input, tests filtering/wrapping/project-block spacing/narrow-width re-wrap/empty/malformed/refresh, and runs compose with the sidebar hidden.
 - `.agents/skills/verify-opencode-project-status/scripts/checks.mjs` — parses logs/snapshots and writes `PASS`/`FAIL` assertions for `opencode`, `opencode-tui`, `visual-proof`.
+- `.agents/skills/verify-opencode-project-status/scripts/render-sidebar-proof.mjs` — renders the sidebar board model at widths 30 and 42 from a synthetic fixture for visual proof.
 - `examples/board.example.json` — synthetic canonical board used by the command drive and `npm run example`.
 - `examples/chief-state-regression.example.json` — real-shaped `chief.json` with live `chief.sessionId` plus ended/nextTask/task-record session ids used by gating regression checks.
 - `opencode/plugin.js`, `opencode/install.mjs` — OpenCode V2 server board plugin source and temp-target install/uninstall layout.

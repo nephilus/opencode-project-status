@@ -547,20 +547,20 @@ function checkOpencodeTui() {
     "  verifier PASS; CI green",
     "",
     "Homelab",
-    "! #6 Dctlab",
+    "! #2 Dctlab",
     "  blockers parked",
     "",
     "Dev Tooling",
     "! #3 pstack-setup",
     "  awaits approval",
-    "✓ #7 Injection Sentinel",
+    "✓ #4 Injection Sentinel",
     "  PASS/merged/green",
-    "● #9 verify-tui",
+    "● #5 verify-tui",
     "  active row with a longer subject that",
     "  wraps cleanly across lines",
-    "✗ #10 verify-tui",
+    "✗ #6 verify-tui",
     "  blocked row",
-    "○ #11 plain",
+    "○ #7 plain",
     "  subject",
   ];
   const cleanLines = (lines) =>
@@ -599,10 +599,10 @@ function checkOpencodeTui() {
       cleanLines(panelText) &&
       cleanSpacing(panelText) &&
       rowMarkersClean(panelText) &&
-      /^STYLE_THEME header=#82b4fb divider=#393f4a name=#e0e0e1 detail=#9398a2 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2$/m.test(
+      /^STYLE_THEME header=#82b4fb divider=#393f4a name=#e0e0e1 detail=#e0e0e1 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2$/m.test(
         driveLog,
       ),
-    "panel rendered styled header/count/divider, category headings, #id name lines with muted wrapped detail, collapsed newlines, excluded deleted/archived operations rows, and used blank lines only after the divider and between category groups",
+    "panel rendered styled header/count/divider, category headings, sequentially renumbered #index name lines with readable base detail, collapsed newlines, excluded deleted/archived operations rows, and used blank lines only after the divider and between category groups",
   );
   const panelHeadings =
     Array.isArray(panelText)
@@ -634,26 +634,30 @@ function checkOpencodeTui() {
       style.categoryFg === "#e0e0e1" &&
       style.categoryBold === true &&
       style.firstRow?.glyphFg === "#aad482" &&
-      style.firstRow?.nameBold === true &&
+      style.firstRow?.glyphBold === false &&
+      style.firstRow?.nameBold === false &&
       style.firstRow?.nameFg === "#e0e0e1" &&
-      style.firstRow?.detailFg === "#9398a2" &&
+      style.firstRow?.detailFg === "#e0e0e1" &&
+      style.boldNodeCount === 4 &&
+      style.rowBoldNodeCount === 0 &&
       style.continuationIndent === 2 &&
       style.glyphs?.success === "✓" &&
       style.glyphs?.warning === "!" &&
       style.glyphs?.active === "●" &&
       style.glyphs?.error === "✗" &&
       style.glyphs?.neutral === "○" &&
-      /^STYLE_ROLES header=accent\+bold divider=border\+bold text category=base\+bold glyph=tone\+bold name=base\+bold detail=muted continuation=2-space-indent$/m.test(
+      /^STYLE_BOLD_NODES total=4 row=0$/m.test(driveLog) &&
+      /^STYLE_ROLES header=accent\+bold divider=border text category=base\+bold glyph=tone\+plain name=base\+plain detail=base continuation=2-space-indent$/m.test(
         driveLog,
       ),
-    "styled JSX tree used host theme tokens for accent header, border divider, base bold category headings and #id names, tone glyphs, and muted wrapped detail with hanging indent",
+    "styled JSX tree used host theme tokens for accent header, border divider, bold base category headings, tone glyphs and base name/detail item lines with no per-segment row bold, and hanging indent",
   );
   check(
     "opencode-tui.panel.theme.fallback",
     /^MISSING_THEME_OK=true$/m.test(driveLog) &&
       JSON.stringify(driveJson("MISSING_THEME_COLORS_JSON")) === "[]" &&
       JSON.stringify(driveJson("MISSING_THEME_TEXT_JSON")) === JSON.stringify(panelText),
-    "missing theme rendered the same glyph/bold hierarchy without hardcoded colors",
+    "missing theme rendered the same header/heading bold hierarchy and plain item lines without hardcoded colors",
   );
   check(
     "opencode-tui.panel.wrap.spacing",
@@ -662,7 +666,7 @@ function checkOpencodeTui() {
       /^✓ #1 Portstamp$/m.test(driveLog) &&
       /^  idle; main 34c42bc; PR #16 merged;$/m.test(driveLog) &&
       /^  verifier PASS; CI green$/m.test(driveLog) &&
-      /^● #9 verify-tui$/m.test(driveLog) &&
+      /^● #5 verify-tui$/m.test(driveLog) &&
       /^  active row with a longer subject that$/m.test(driveLog) &&
       /^  wraps cleanly across lines$/m.test(driveLog) &&
       panelText[4] === "✓ #1 Portstamp" &&
@@ -692,7 +696,7 @@ function checkOpencodeTui() {
     "  green",
     "",
     "Homelab",
-    "! #6",
+    "! #2",
     "  Dctlab",
     "  blockers",
     "  parked",
@@ -704,14 +708,14 @@ function checkOpencodeTui() {
     "  etup",
     "  awaits",
     "  approval",
-    "✓ #7",
+    "✓ #4",
     "  Injectio",
     "  n",
     "  Sentinel",
     "  PASS/mer",
     "  ged/gree",
     "  n",
-    "● #9",
+    "● #5",
     "  verify-t",
     "  ui",
     "  active",
@@ -723,13 +727,12 @@ function checkOpencodeTui() {
     "  cleanly",
     "  across",
     "  lines",
-    "✗ #10",
+    "✗ #6",
     "  verify-t",
     "  ui",
     "  blocked",
     "  row",
-    "○ #11",
-    "  plain",
+    "○ #7 plain",
     "  subject",
   ];
   const narrowRows = [
@@ -765,7 +768,7 @@ function checkOpencodeTui() {
         (block, index) =>
           block.length > 0 &&
           block.map((line) => line.slice(2)).join(" ").replace(/\s+/g, "") ===
-            `#${narrowRows[index].id}${narrowRows[index].subject
+            `#${index + 1}${narrowRows[index].subject
               .replace(/:/g, "")
               .replace(/\s+/g, "")}`,
       ) &&
@@ -775,7 +778,7 @@ function checkOpencodeTui() {
       Number(narrowMatch[1]) <= 10 &&
       /^REWIDEN_MATCH=true$/m.test(driveLog) &&
       JSON.stringify(driveJson("NO_SESSION_TEXT_JSON")) === "[]",
-    "narrow width re-wrapped every row and category heading within content width with hanging indent and no truncation/content loss, widened back reactively, and no session id rendered nothing",
+    "narrow width re-wrapped every sequentially renumbered row and category heading within content width with hanging indent and no truncation/content loss, widened back reactively, and no session id rendered nothing",
   );
   check(
     "opencode-tui.panel.empty.malformed",
@@ -1140,19 +1143,44 @@ function checkOpencodeTui() {
 function checkVisual() {
   const visualDir = join(root, "verification", "artifacts", process.env.VERIFY_RUN_ID || basename(dirname(logDir)), "visual-proof");
   const pngPath = join(visualDir, "verify-drive.png");
+  const sidebarPngPath = join(visualDir, "sidebar-board.png");
   const indexPath = join(visualDir, "index.md");
   const summaryPath = join(logDir, "summary.txt");
-  let magic = "";
-  let size = 0;
-  if (existsSync(pngPath)) {
-    const bytes = readFileSync(pngPath);
-    size = bytes.length;
-    magic = bytes.subarray(0, 8).toString("hex");
-  }
+  const sidebarRender = readText(join(logDir, "sidebar-board-render.txt"));
+  const pngInfo = (path) => {
+    if (!existsSync(path)) return { size: 0, magic: "" };
+    const bytes = readFileSync(path);
+    return { size: bytes.length, magic: bytes.subarray(0, 8).toString("hex") };
+  };
+  const png = pngInfo(pngPath);
+  const sidebarPng = pngInfo(sidebarPngPath);
   check("visual.capture.step", stepExit("visual-capture") === 0, `capture-proof exit ${stepExit("visual-capture")}`);
+  check(
+    "visual.sidebar.capture.step",
+    stepExit("visual-sidebar-render") === 0 && stepExit("visual-sidebar-capture") === 0,
+    `sidebar render exit ${stepExit("visual-sidebar-render")}, capture exit ${stepExit("visual-sidebar-capture")}`,
+  );
   check("visual.summary", existsSync(summaryPath) && statSync(summaryPath).size > 500, `summary size ${existsSync(summaryPath) ? statSync(summaryPath).size : 0}`);
-  check("visual.png", existsSync(pngPath) && size > 5000 && magic === "89504e470d0a1a0a", `png size ${size}, magic ${magic}`);
-  check("visual.index", existsSync(indexPath) && /capture command/i.test(readText(indexPath)), "visual-proof/index.md documents capture");
+  check("visual.png", existsSync(pngPath) && png.size > 5000 && png.magic === "89504e470d0a1a0a", `png size ${png.size}, magic ${png.magic}`);
+  check(
+    "visual.sidebar.png",
+    existsSync(sidebarPngPath) && sidebarPng.size > 5000 && sidebarPng.magic === "89504e470d0a1a0a",
+    `sidebar png size ${sidebarPng.size}, magic ${sidebarPng.magic}`,
+  );
+  const renderMaxima = [...sidebarRender.matchAll(/max_line_length=(\d+) max_allowed=(\d+)/g)].map(
+    (match) => [Number(match[1]), Number(match[2])],
+  );
+  check(
+    "visual.sidebar.content",
+    /=== width 30 \(contentWidth=28\) ===/.test(sidebarRender) &&
+      /=== width 42 \(contentWidth=40\) ===/.test(sidebarRender) &&
+      renderMaxima.length === 2 &&
+      renderMaxima.every(([length, allowed]) => length <= allowed) &&
+      renderMaxima[0][1] === 28 &&
+      renderMaxima[1][1] === 40,
+    "sidebar board render covers widths 30 and 42 within content width",
+  );
+  check("visual.index", existsSync(indexPath) && /capture command/i.test(readText(indexPath)) && readText(indexPath).includes("sidebar-board.png"), "visual-proof/index.md documents both captures");
 }
 
 if (mode === "opencode") checkOpencode();

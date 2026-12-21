@@ -838,8 +838,8 @@ try {
   // operations rows (Reminders, Chief runtime) and deleted/archived rows hidden.
   const displayedIds = [1, 6, 3, 7, 9, 10, 11];
   const visibleRows = displayedIds.map((id) => rows.find((row) => row.id === id));
-  const rowContent = (row) =>
-    `#${row.id}${row.subject
+  const rowContent = (row, position) =>
+    `#${position + 1}${row.subject
       .replace(/[\u0000-\u001f\u007f]+/g, " ")
       .replace(/\s+/g, " ")
       .trim()
@@ -939,20 +939,20 @@ try {
     "  verifier PASS; CI green",
     "",
     "Homelab",
-    "! #6 Dctlab",
+    "! #2 Dctlab",
     "  blockers parked",
     "",
     "Dev Tooling",
     "! #3 pstack-setup",
     "  awaits approval",
-    "✓ #7 Injection Sentinel",
+    "✓ #4 Injection Sentinel",
     "  PASS/merged/green",
-    "● #9 verify-tui",
+    "● #5 verify-tui",
     "  active row with a longer subject that",
     "  wraps cleanly across lines",
-    "✗ #10 verify-tui",
+    "✗ #6 verify-tui",
     "  blocked row",
-    "○ #11 plain",
+    "○ #7 plain",
     "  subject",
   ];
   assert(
@@ -1005,18 +1005,16 @@ try {
   const portstampSegments = textNode("✓ #1 Portstamp").props.children;
   assert(portstampSegments[0].type === "span", "glyph span missing");
   assert(
-    portstampSegments[0].props.children.type === "b" &&
-      portstampSegments[0].props.children.props.children === "✓",
-    "success glyph not bold",
+    portstampSegments[0].props.children === "✓",
+    "success glyph should be plain text without per-segment bold",
   );
   assert(
     portstampSegments[0].props.style?.fg === theme.text.feedback.success.base,
     "success glyph color not resolved from theme",
   );
   assert(
-    portstampSegments[2].props.children?.type === "b" &&
-      portstampSegments[2].props.children.props.children === "#1 Portstamp",
-    "project name line not bold #1 Portstamp",
+    portstampSegments[2].props.children === "#1 Portstamp",
+    "project name line should be plain #1 Portstamp",
   );
   assert(
     portstampSegments[2].props.style?.fg === theme.text.base,
@@ -1025,8 +1023,8 @@ try {
   const detailLine = textNode("  idle; main 34c42bc; PR #16 merged;");
   assert(detailLine.props.children[0] === "  ", "detail line missing hanging indent");
   assert(
-    detailLine.props.children[1].props.style?.fg === theme.text.muted,
-    "detail color not resolved from muted theme token",
+    detailLine.props.children[1].props.style?.fg === theme.text.base,
+    "detail color not resolved from readable base theme token",
   );
   assert(
     detailLine.props.children[1].props.children === "idle; main 34c42bc; PR #16 merged;",
@@ -1035,9 +1033,20 @@ try {
   const continuation = textNode("  verifier PASS; CI green");
   assert(continuation.props.children[0] === "  ", "continuation line missing hanging indent");
   assert(
-    continuation.props.children[1].props.style?.fg === theme.text.muted,
-    "continuation detail not muted",
+    continuation.props.children[1].props.style?.fg === theme.text.base,
+    "continuation detail not base text",
   );
+  const headingTitles = new Set(["Apps", "Homelab", "Dev Tooling"]);
+  const allBold = collectNodes(root).filter(
+    (node) => node.type === "b" || node.type === "strong",
+  );
+  const rowBold = allBold.filter(
+    (node) =>
+      node.props.children !== "Project status · 7" &&
+      !headingTitles.has(node.props.children),
+  );
+  assert(allBold.length === 4, `expected four bold nodes (header plus three headings), got ${allBold.length}`);
+  assert(rowBold.length === 0, "row lines must not contain bold nodes");
   const glyphFg = (word) => {
     const node = textNodes.find((item) => flattenText(item.props.children).startsWith(`${word} `));
     assert(node, `missing glyph line ${word}`);
@@ -1061,20 +1070,24 @@ try {
     },
     categoryFg: appsHeading.props.fg,
     categoryBold: appsHeading.props.children.type === "b",
+    boldNodeCount: allBold.length,
+    rowBoldNodeCount: rowBold.length,
     firstRow: {
       glyphFg: portstampSegments[0].props.style.fg,
-      nameBold: portstampSegments[2].props.children.type === "b",
+      glyphBold: portstampSegments[0].props.children?.type === "b",
+      nameBold: portstampSegments[2].props.children?.type === "b",
       nameFg: portstampSegments[2].props.style.fg,
       detailFg: detailLine.props.children[1].props.style.fg,
     },
     continuationIndent: 2,
   });
   logLine(
-    `STYLE_THEME header=${theme.hue.accent[200]} divider=${theme.border.base} name=${theme.text.base} detail=${theme.text.muted} success=${theme.text.feedback.success.base} warning=${theme.text.feedback.warning.base} active=${theme.hue.cyan[200]} error=${theme.text.feedback.error.base} neutral=${theme.text.muted}`,
+    `STYLE_THEME header=${theme.hue.accent[200]} divider=${theme.border.base} name=${theme.text.base} detail=${theme.text.base} success=${theme.text.feedback.success.base} warning=${theme.text.feedback.warning.base} active=${theme.hue.cyan[200]} error=${theme.text.feedback.error.base} neutral=${theme.text.muted}`,
   );
   logLine(
-    "STYLE_ROLES header=accent+bold divider=border+bold text category=base+bold glyph=tone+bold name=base+bold detail=muted continuation=2-space-indent",
+    "STYLE_ROLES header=accent+bold divider=border text category=base+bold glyph=tone+plain name=base+plain detail=base continuation=2-space-indent",
   );
+  logLine(`STYLE_BOLD_NODES total=${allBold.length} row=${rowBold.length}`);
 
   // Narrow width re-wraps every block with hanging indents instead of truncating it.
   host.setWidth(12);
@@ -1103,7 +1116,7 @@ try {
   assert(
     narrowRowBlocks.every(
       (block, index) =>
-        stripRowPrefix(block).replace(/\s+/g, "") === rowContent(visibleRows[index]),
+        stripRowPrefix(block).replace(/\s+/g, "") === rowContent(visibleRows[index], index),
     ),
     "narrow wrap lost or reordered project content",
   );
@@ -1146,11 +1159,17 @@ try {
   const noThemeColors = collectColors(noThemeRoot);
   logJson("MISSING_THEME_COLORS_JSON", noThemeColors);
   assert(noThemeColors.length === 0, "missing theme fell back to hardcoded colors");
+  const noThemeBold = collectNodes(noThemeRoot).filter(
+    (node) => node.type === "b" || node.type === "strong",
+  );
   assert(
-    collectNodes(noThemeRoot).some(
-      (node) => node.type === "b" && node.props.children === "#1 Portstamp",
-    ),
-    "missing theme lost bold project name emphasis",
+    noThemeBold.length === 4 &&
+      noThemeBold.some((node) => node.props.children === "Project status · 7") &&
+      noThemeBold.some((node) => node.props.children === "Apps") &&
+      noThemeBold.some((node) => node.props.children === "Homelab") &&
+      noThemeBold.some((node) => node.props.children === "Dev Tooling") &&
+      !noThemeBold.some((node) => /^#\d/.test(String(node.props.children))),
+    "missing theme bold hierarchy changed (header and headings bold, row lines plain)",
   );
   logLine("MISSING_THEME_OK=true");
 

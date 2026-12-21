@@ -96,9 +96,9 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
         "Dev Tooling",
         "! #1 alpha",
         "  pending",
-        "● #3 gamma",
+        "● #2 gamma",
         "  active with newline",
-        "● #6 zeta",
+        "● #3 zeta",
         "  in progress",
       ],
     );
@@ -117,6 +117,14 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
         ["warning", "!", "alpha", "pending"],
         ["active", "●", "gamma", "active with newline"],
         ["active", "●", "zeta", "in progress"],
+      ],
+    );
+    assert.deepEqual(
+      blocks.map((block) => [block.index, block.displayLabel, block.id]),
+      [
+        [1, "#1", 1],
+        [2, "#2", 3],
+        [3, "#3", 6],
       ],
     );
     assert.equal(blocks[0].lines[0].text, "! #1 alpha");
@@ -138,11 +146,11 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
       "Tooling",
       "! #1 alpha",
       "  pending",
-      "● #3 gamma",
+      "● #2 gamma",
       "  active",
       "  with",
       "  newline",
-      "● #6 zeta",
+      "● #3 zeta",
       "  in",
       "  progress",
     ]);
@@ -473,7 +481,7 @@ test("project subject parsing keeps every word and styles the name before the fi
   assert.equal(parseProjectSubject("").displayText, "(untitled)");
 });
 
-test("panel model groups rows into ordered categories with #id name first lines and muted detail lines", () => {
+test("panel model groups rows into ordered categories with sequential #index names and readable base detail lines", () => {
   const snapshot = {
     kind: "rows",
     rows: [
@@ -501,6 +509,9 @@ test("panel model groups rows into ordered categories with #id name first lines 
   assert.equal(portstamp.tone, "success");
   assert.equal(portstamp.glyph, "✓");
   assert.equal(portstamp.nameText, "#1 Portstamp");
+  assert.equal(portstamp.id, 1);
+  assert.equal(portstamp.index, 1);
+  assert.equal(portstamp.displayLabel, "#1");
   assert.deepEqual(
     portstamp.lines.map((line) => line.text),
     ["✓ #1 Portstamp", "  idle; main 34c42bc; PR #16 merged;", "  verifier PASS;"],
@@ -519,15 +530,21 @@ test("panel model groups rows into ordered categories with #id name first lines 
   assert.equal(dctlab.category, "Homelab");
   assert.equal(dctlab.tone, "warning");
   assert.equal(dctlab.glyph, "!");
+  assert.equal(dctlab.id, 2);
+  assert.equal(dctlab.index, 2);
+  assert.equal(dctlab.displayLabel, "#2");
   assert.deepEqual(
     dctlab.lines.map((line) => line.text),
     ["! #2 Dctlab", "  blockers parked"],
   );
   const tidy = model.groups[2].blocks[0];
   assert.equal(tidy.category, "Dev Tooling");
+  assert.equal(tidy.id, 5);
+  assert.equal(tidy.index, 3);
+  assert.equal(tidy.displayLabel, "#3");
   assert.deepEqual(
     tidy.lines.map((line) => line.text),
-    ["○ #5 hc-tidy", "  clean"],
+    ["○ #3 hc-tidy", "  clean"],
   );
   assert.ok(
     !model.groups.some((group) =>
@@ -594,7 +611,7 @@ test("theme palette resolves OpenCode semantic tokens and safely falls back when
     header: "#82b4fb",
     divider: "#393f4a",
     name: "#e0e0e1",
-    detail: "#9398a2",
+    detail: "#e0e0e1",
     tones: {
       error: "#e8828b",
       warning: "#f5a742",
@@ -625,5 +642,98 @@ test("theme palette resolves OpenCode semantic tokens and safely falls back when
   });
   assert.equal(partial.tones.success, "#123456");
   assert.equal(partial.name, undefined);
+  assert.equal(partial.detail, undefined);
   assert.equal(partial.header, undefined);
+  // Detail falls back to muted only when the readable base tokens are absent.
+  assert.equal(
+    resolveThemePalette({ text: { muted: "#9398a2" }, border: { base: "#393f4a" } })
+      .detail,
+    "#9398a2",
+  );
+});
+
+test("panel model renumbers sequentially across sorted categories and keeps board ids for actions", () => {
+  const snapshot = {
+    kind: "rows",
+    rows: [
+      { id: 11, subject: "pstack-setup: pending work", status: "pending" },
+      { id: 12, subject: "Dctlab: blockers parked", status: "pending" },
+      { id: 13, subject: "Portstamp: merged; CI green", status: "active" },
+      { id: 14, subject: "Reminders: active", status: "active" },
+      { id: 15, subject: "goalie: running", status: "active" },
+      { id: 16, subject: "hc-tidy: clean", status: "watching" },
+    ],
+  };
+  const model = buildPanelModel(snapshot, 42);
+  const blocks = model.groups.flatMap((group) => group.blocks);
+  assert.deepEqual(
+    blocks.map((block) => [block.index, block.displayLabel, block.id, block.category]),
+    [
+      [1, "#1", 13, "Apps"],
+      [2, "#2", 15, "Apps"],
+      [3, "#3", 12, "Homelab"],
+      [4, "#4", 11, "Dev Tooling"],
+      [5, "#5", 16, "Dev Tooling"],
+    ],
+  );
+  assert.equal(blocks[0].lines[0].text, "✓ #1 Portstamp");
+  assert.equal(blocks[1].lines[0].text, "● #2 goalie");
+  assert.equal(blocks[2].lines[0].text, "! #3 Dctlab");
+  assert.equal(blocks[3].lines[0].text, "! #4 pstack-setup");
+  assert.equal(blocks[4].lines[0].text, "○ #5 hc-tidy");
+});
+
+test("pathological rows wrap without exceeding content width and drop no characters at any width", () => {
+  const longToken = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const longPath =
+    "verification/artifacts/20261222-sidebar-format/visual-proof/sidebar-board-render.png";
+  const snapshot = {
+    kind: "rows",
+    rows: [
+      {
+        id: 1,
+        subject: `Portstamp: merged; main 34c42bc; ${longPath}; verifier PASS`,
+        status: "active",
+      },
+      { id: 2, subject: `Dctlab: blockers parked; token ${longToken} tail`, status: "pending" },
+      { id: 3, subject: `goalie: running; path ${longPath}`, status: "active" },
+      { id: 4, subject: `hc-tidy: clean; token ${longToken}`, status: "watching" },
+    ],
+  };
+  const compact = (value) => value.replace(/:/g, "").replace(/\s+/g, "");
+  const expected = [
+    compact(`#1 Portstamp: merged; main 34c42bc; ${longPath}; verifier PASS`),
+    compact(`#2 goalie: running; path ${longPath}`),
+    compact(`#3 Dctlab: blockers parked; token ${longToken} tail`),
+    compact(`#4 hc-tidy: clean; token ${longToken}`),
+  ];
+  for (const width of [8, 10, 14, 18, 24, 30, 42, 60]) {
+    const maxWidth = contentWidth(width);
+    const model = buildPanelModel(snapshot, width);
+    const body = statusLines(snapshot, width);
+    const lines = [model.header, model.divider, "", ...body];
+    assert.equal(model.width, maxWidth);
+    assert.equal(model.divider, "─".repeat(maxWidth));
+    assert.ok(
+      lines.every((line) => Array.from(line).length <= maxWidth),
+      `line exceeded contentWidth(${width})=${maxWidth}`,
+    );
+    assert.ok(body.every((line) => line === line.trimEnd()));
+    const rows = [];
+    for (const line of body) {
+      if (/^[✓!✗●○] /.test(line)) rows.push([line]);
+      else if (line.startsWith("  ") && rows.length > 0) rows.at(-1).push(line);
+    }
+    assert.equal(rows.length, 4, `expected four wrapped rows at width ${width}`);
+    assert.deepEqual(
+      rows.map((block) =>
+        block
+          .map((line) => line.slice(2))
+          .join("")
+          .replace(/\s+/g, ""),
+      ),
+      expected,
+      `row content changed at width ${width}`,
+    );
+  }
 });

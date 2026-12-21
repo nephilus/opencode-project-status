@@ -223,19 +223,26 @@ Behavior:
   `agent-sandbox`, `bootstrap-agentic-dev`, `pstack-setup`,
   `injection-sentinel`, `omp-project-status`, and `opencode-project-status`).
   Classification uses the project name before the first `:` with case and
-  `-`/`_`/space normalization. Each row's first line is the tone glyph plus
-  `#<id> <project name>` in bold base text (`✗` error, `!` warning, `✓`
-  success, `●` active, `○` neutral), and its detail text wraps below as muted
-  data lines with a two-column hanging indent. There is no blank line between
+  `-`/`_`/space normalization. Rows are renumbered sequentially `#1`, `#2`, ...
+  in display order after category sorting (the board id remains on the block
+  and compose still selects by board id). Each row's first line is the tone
+  glyph plus `#<index> <project name>` in base text with no per-segment bold
+  (`✗` error, `!` warning, `✓` success, `●` active, `○` neutral); bold is used
+  only for the panel header and category headings. Detail text wraps below as
+  readable base-text data lines (falling back to muted only when base is
+  absent) with a two-column hanging indent. There is no blank line between
   rows; one blank line separates category groups. Rows with status
   `deleted`/`archived` (or metadata flags) and operations rows (`metadata.kind
   === "operations"`, `Reminders`, `Chief runtime`) are omitted from display and
-  count. Words wrap to sidebar content width (42 columns default) without `…`
-  truncation; width changes re-wrap reactively. Missing/empty/deleted-only
-  boards show `No active rows.`; malformed boards show `Project status
-  unavailable` and a safe detail line without throwing. All colors come from
-  `context.theme` semantic tokens; missing/partial themes omit colors and keep
-  glyph/bold hierarchy.
+  count. Every emitted line fits within the sidebar content width (`width - 2`,
+  default 42 columns, 4-column floor for very narrow panes): the header
+  truncates with `…`, the divider matches the content width, category headings
+  and rows wrap at word boundaries or split unbreakable tokens/paths into
+  width-sized chunks, and width changes re-wrap reactively. Missing/empty/
+  deleted-only boards show `No active rows.`; malformed boards show `Project
+  status unavailable` and a safe detail line without throwing. All colors come
+  from `context.theme` semantic tokens; missing/partial themes omit colors and
+  keep the header/category-heading bold hierarchy.
 - **Refresh** — watches the resolved board directory with debounce plus poll
   fallback and re-reads on reactive `sidebar.content` input `sessionID`
   changes. Read-only: no board writes, no change to Chief-session gating.

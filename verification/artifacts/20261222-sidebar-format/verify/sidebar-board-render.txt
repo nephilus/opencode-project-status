@@ -1,0 +1,68 @@
+opencode-project-status sidebar board render (synthetic fixture)
+source: opencode/tui/status.js buildPanelModel + statusLines
+display numbers are sequential in sorted category order; board ids stay on blocks for compose
+fixture board ids: 1,6,3,7,9,10,11
+
+=== width 30 (contentWidth=28) ===
+Project status · 7
+────────────────────────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #16
+  merged; verifier PASS; CI
+  green
+
+Homelab
+! #2 Dctlab
+  blockers parked
+
+Dev Tooling
+! #3 pstack-setup
+  awaits approval
+✓ #4 Injection Sentinel
+  PASS/merged/green
+● #5 verify-tui
+  active row with a longer
+  subject that wraps cleanly
+  across lines and keeps
+  verification/artifacts/202
+  61222-sidebar-format/visua
+  l-proof/index.md intact
+✗ #6 verify-tui
+  blocked row
+○ #7 plain
+  subject
+max_line_length=28 max_allowed=28
+blocks=Apps:#1(id=1) | Homelab:#2(id=6) | Dev Tooling:#3(id=3),#4(id=7),#5(id=9),#6(id=10),#7(id=11)
+
+=== width 42 (contentWidth=40) ===
+Project status · 7
+────────────────────────────────────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #16 merged;
+  verifier PASS; CI green
+
+Homelab
+! #2 Dctlab
+  blockers parked
+
+Dev Tooling
+! #3 pstack-setup
+  awaits approval
+✓ #4 Injection Sentinel
+  PASS/merged/green
+● #5 verify-tui
+  active row with a longer subject that
+  wraps cleanly across lines and keeps
+  verification/artifacts/20261222-sideba
+  r-format/visual-proof/index.md intact
+✗ #6 verify-tui
+  blocked row
+○ #7 plain
+  subject
+max_line_length=40 max_allowed=40
+blocks=Apps:#1(id=1) | Homelab:#2(id=6) | Dev Tooling:#3(id=3),#4(id=7),#5(id=9),#6(id=10),#7(id=11)
+

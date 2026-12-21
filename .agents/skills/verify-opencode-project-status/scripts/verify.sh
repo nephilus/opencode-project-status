@@ -418,6 +418,8 @@ write_summary() {
     cat "$LOG_DIR/opencode-tui-install.log" 2>/dev/null || true
     cat "$LOG_DIR/opencode-tui-install-idempotent.log" 2>/dev/null || true
     cat "$LOG_DIR/opencode-tui-drive.log" 2>/dev/null || true
+    printf '\n== sidebar board render (synthetic fixture, widths 30 and 42) ==\n'
+    cat "$LOG_DIR/sidebar-board-render.txt" 2>/dev/null || true
     printf '\n== OpenCode TUI project-status uninstall ==\n'
     cat "$LOG_DIR/opencode-tui-uninstall.log" 2>/dev/null || true
     printf '\n== real OpenCode isolated runtime attempt ==\n'
@@ -427,7 +429,17 @@ write_summary() {
 }
 
 drive_visual() {
+  run_step "visual-sidebar-render" "$LOG_DIR/sidebar-board-render.txt" \
+    node "$SCRIPTS/render-sidebar-proof.mjs" || true
   write_summary
+  run_step "visual-sidebar-capture" "$LOG_DIR/capture-proof-sidebar.log" \
+    "$CAPTURE_PROOF" terminal \
+      --input "$LOG_DIR/sidebar-board-render.txt" \
+      --out "$VISUAL_DIR/sidebar-board.png" \
+      --title "opencode-project-status sidebar board ($VERIFY_RUN_ID)" \
+      --max-lines 300 \
+      --width 1180 \
+      --font-size 11 || true
   run_step "visual-capture" "$LOG_DIR/capture-proof.log" \
     "$CAPTURE_PROOF" terminal \
       --input "$LOG_DIR/summary.txt" \
@@ -440,11 +452,18 @@ drive_visual() {
   cat > "$VISUAL_DIR/index.md" <<EOF
 # Visual proof - $VERIFY_RUN_ID
 
+- \`sidebar-board.png\` - rendered terminal proof of the sidebar board output at width 30 and width 42 from a synthetic fixture.
+
+  - Capture command: \`$CAPTURE_PROOF terminal --input $LOG_DIR/sidebar-board-render.txt --out $VISUAL_DIR/sidebar-board.png --title "opencode-project-status sidebar board ($VERIFY_RUN_ID)" --max-lines 300 --width 1180 --font-size 11\`
+  - Captured at: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+  - Source text: \`verify/sidebar-board-render.txt\`, printed by \`scripts/render-sidebar-proof.mjs\` from \`opencode/tui/status.js\` \`buildPanelModel\`/\`statusLines\` over a synthetic fixture (no live board data) at width 30 (contentWidth 28) and width 42 (contentWidth 40). It shows sequential display numbering after Apps/Homelab/Dev Tooling sorting, the base-color detail lines, and wrapped rows within content width including a long verification path.
+  - Limits: terminal-style render of the model output, not a live OpenCode TUI screenshot; owner host reload of the plugin remains a host step.
+
 - \`verify-drive.png\` - rendered terminal proof of the real verification outputs.
 
   - Capture command: \`$CAPTURE_PROOF terminal --input $LOG_DIR/summary.txt --out $VISUAL_DIR/verify-drive.png --title "opencode-project-status verification ($VERIFY_RUN_ID)" --max-lines 500 --width 1180 --font-size 11\`
   - Captured at: $(date -u +%Y-%m-%dT%H:%M:%SZ)
-  - Source text: \`verify/summary.txt\`, assembled from the actual logs in \`verify/\` (the installed OpenCode board plugin exercised through a fake OpenCode V2 host in temp HOME including \`chief.json\` gating and install/uninstall, and the installed OpenCode TUI project-status sidebar-content plugin driven through a fake TUI host covering sidebar.content/app slot registration with no custom session.panel, host <leader>b sidebar hide/show restoring the board, <leader>d board toggle off/on, session-route auto-show, compose with the sidebar hidden, theme-aware header/count/divider/category headings, tone glyphs/colors on real JSX props, bold #id name lines and muted detail with hanging indent, Apps/Homelab/Dev Tooling category groups with no per-row blank spacer, deleted/archived and operations-row filtering with displayed count, reactive width re-wrap without content loss, missing-theme fallback, missing/malformed boards, reactive file/session refresh, compose dialog select/prompt fallback dispatch with session.prompt({sessionID,text,delivery:"queue"}) and no session.generate fallback plus board metadata.lastDispatch update/cancel/non-session/error/missing-prompt behavior, compose dialog prompt autosuggestions using the session model with ghost overlay/Tab accept, custom compose dialog with dialog-tree ghost, Tab/word accept, Esc dismiss without closing, space typing without glitching/closing, and Enter send via session.prompt, and install/uninstall idempotence).
+  - Source text: \`verify/summary.txt\`, assembled from the actual logs in \`verify/\` (the installed OpenCode board plugin exercised through a fake OpenCode V2 host in temp HOME including \`chief.json\` gating and install/uninstall, and the installed OpenCode TUI project-status sidebar-content plugin driven through a fake TUI host covering sidebar.content/app slot registration with no custom session.panel, host <leader>b sidebar hide/show restoring the board, <leader>d board toggle off/on, session-route auto-show, compose with the sidebar hidden, theme-aware header/count/divider/category headings, tone glyphs/colors on real JSX props, sequential #index item lines with plain weight and readable base detail with hanging indent, bold header and category headings only, Apps/Homelab/Dev Tooling category groups with no per-row blank spacer, deleted/archived and operations-row filtering with displayed count, reactive width re-wrap without content loss, missing-theme fallback, missing/malformed boards, reactive file/session refresh, compose dialog select/prompt fallback dispatch with session.prompt({sessionID,text,delivery:"queue"}) and no session.generate fallback plus board metadata.lastDispatch update/cancel/non-session/error/missing-prompt behavior, compose dialog prompt autosuggestions using the session model with ghost overlay/Tab accept, custom compose dialog with dialog-tree ghost, Tab/word accept, Esc dismiss without closing, space typing without glitching/closing, and Enter send via session.prompt, and install/uninstall idempotence).
   - Limits: headless fake-host outputs rendered to a terminal-style PNG with at most 500 wrapped lines; not an interactive TUI screenshot or a live OpenCode TUI session. Real \`~/.config/opencode\` apply was not run. The isolated real OpenCode runtime attempt hit the sandbox localhost bind denial recorded in \`verify/opencode-real-runtime-server.log\`; live OpenCode server/TUI runtime loading, the real OpenCode TUI drive, and the live compose prompt send remain NOT VERIFIED (the owner verifies live send after reinstall; this repo covers it through the fake TUI host only).
 EOF
   sed -i "s|${HOME}|<owner-home>|g" "$VISUAL_DIR/index.md"

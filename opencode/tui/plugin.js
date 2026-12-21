@@ -62,7 +62,7 @@ function renderSegments(segments, palette, tone, jsx) {
     if (segment.role === "glyph" || segment.role === "name") {
       return jsx("span", {
         ...spanStyle(color),
-        children: jsx("b", { children: segment.text }),
+        children: segment.text,
       });
     }
     return jsx("span", {
