@@ -254,12 +254,12 @@ exactly once while `session.generate` stays at 0.
 
 ## Repo gates
 
-Commands run on the final commit of this branch:
+Commands run on this branch:
 
 - `npm test` — 59 tests passed, 0 failed.
 - `VERIFY_RUN_ID=20261221-board-composer-dialog bash .agents/skills/verify-opencode-project-status/scripts/verify.sh all` — exit 0, 129 assertions passed, 0 failed.
-- `node enforce/evidence-check.mjs commits --repo . --range origin/main..HEAD --strict` — PASS (verified after commit; see final gate report lines appended below).
-- `bash /home/donomarchym/.agents/skills/chief-dispatch/scripts/check-repo-ready.sh --ship` — READY (verified after commit; see final gate report lines appended below).
+- `node enforce/evidence-check.mjs commits --repo . --range origin/main..HEAD --strict` — exit 0, output `evidence OK`.
+- `bash /home/donomarchym/.agents/skills/chief-dispatch/scripts/check-repo-ready.sh --ship .` — exit 0, output `READY: . (ship mode)` with `PASS: ship branch: fix/board-composer-suggest-dialog`, `PASS: no uncommitted tracked changes`, `PASS: strict commit evidence resolves for origin/main..HEAD`, and `PASS: committed verification artifacts exist under verification/artifacts/`.
 
 ## Skipped items, blockers, decisions
 
