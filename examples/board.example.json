@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-20T00:05:00.000Z",
+  "nextId": 3,
+  "rows": [
+    {
+      "id": 1,
+      "subject": "example: current state",
+      "status": "pending",
+      "description": "Waiting on review; next step is to merge after checks pass.",
+      "owner": "",
+      "metadata": {
+        "source": "example"
+      },
+      "updatedAt": "2026-12-20T00:02:00.000Z"
+    },
+    {
+      "id": 2,
+      "subject": "other: queued",
+      "status": "pending",
+      "description": "Next step after example lands.",
+      "owner": "team",
+      "metadata": {},
+      "updatedAt": "2026-12-20T00:02:00.000Z"
+    }
+  ]
+}

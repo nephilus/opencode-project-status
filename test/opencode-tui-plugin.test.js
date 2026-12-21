@@ -1,0 +1,683 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  COMMAND_ID,
+  KEYBIND,
+  PANEL_NAME,
+  PLUGIN_ID,
+  createTuiPlugin,
+  toggleProjectStatusPanel,
+} from "../opencode/tui/plugin.js";
+import { fallbackRuntime } from "../opencode/tui/runtime.js";
+import { contentWidth } from "../opencode/tui/status.js";
+import { writeBoard } from "../src/board.js";
+
+const TEST_THEME = {
+  hue: {
+    accent: { 200: "#82b4fb" },
+    interactive: { 200: "#82b4fb" },
+    cyan: { 200: "#68d0dd" },
+  },
+  text: {
+    base: "#e0e0e1",
+    muted: "#9398a2",
+    faint: "#666666",
+    action: { primary: { base: "#e0e0e1", focused: "#82b4fb" } },
+    feedback: {
+      error: { base: "#e8828b" },
+      warning: { base: "#f5a742" },
+      success: { base: "#aad482" },
+      info: { base: "#68d0dd" },
+    },
+  },
+  background: { base: "#111111", raised: { base: "#1a1a1a", high: "#222222" } },
+  border: { base: "#393f4a" },
+};
+
+const DIVIDER_40 = "─".repeat(40);
+const DIVIDER_10 = "─".repeat(10);
+
+function tempEnv() {
+  const tmp = mkdtempSync(join(tmpdir(), "omp-project-status-tui-plugin-"));
+  const env = {
+    HOME: join(tmp, "home"),
+    XDG_CONFIG_HOME: join(tmp, "config"),
+    XDG_STATE_HOME: join(tmp, "state"),
+    OMP_PROJECT_STATUS_BOARD: join(tmp, "board", "board.json"),
+  };
+  mkdirSync(env.HOME, { recursive: true });
+  return { tmp, env };
+}
+
+function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
+  const solid = fallbackRuntime.solid;
+  const [route, setRoute] = solid.createSignal(initialRoute);
+  const [panel, setPanel] = solid.createSignal(undefined);
+  const [width, setWidth] = solid.createSignal(42);
+  const slots = [];
+  const layers = [];
+  const toasts = [];
+  const ctx = {
+    options: {},
+    theme: Object.prototype.hasOwnProperty.call(options, "theme") ? options.theme : TEST_THEME,
+    ui: {
+      slot(claim) {
+        slots.push(claim);
+        return () => {};
+      },
+      router: {
+        current: route,
+      },
+      panel: {
+        open(name) {
+          const currentRoute = route();
+          if (!currentRoute || currentRoute.type !== "session") return false;
+          setPanel((previous) =>
+            previous &&
+            previous.name === name &&
+            previous.sessionID === currentRoute.sessionID
+              ? previous
+              : { name, sessionID: currentRoute.sessionID },
+          );
+          return true;
+        },
+        close() {
+          setPanel(undefined);
+        },
+        current() {
+          const currentPanel = panel();
+          return currentPanel
+            ? { name: currentPanel.name, sessionID: currentPanel.sessionID }
+            : undefined;
+        },
+      },
+      toast: {
+        show(options) {
+          toasts.push(options);
+        },
+      },
+    },
+    keymap: {
+      layer(factory) {
+        layers.push(factory);
+      },
+    },
+  };
+  return {
+    ctx,
+    slots,
+    layers,
+    toasts,
+    route,
+    setRoute,
+    panel,
+    setPanel,
+    width,
+    setWidth,
+  };
+}
+
+function flattenText(node) {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(flattenText).join("");
+  if (typeof node === "object") return flattenText(node.props?.children);
+  return "";
+}
+
+function collectText(node, out = []) {
+  if (node === null || node === undefined || typeof node === "boolean") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectText(item, out);
+    return out;
+  }
+  if (typeof node === "object" && typeof node.type === "string") {
+    if (node.type === "text") {
+      out.push(flattenText(node.props.children));
+      return out;
+    }
+    collectText(node.props.children, out);
+  }
+  return out;
+}
+
+function collectNodes(node, out = []) {
+  if (node === null || node === undefined || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectNodes(item, out);
+    return out;
+  }
+  if (typeof node.type === "string") out.push(node);
+  collectNodes(node.props?.children, out);
+  return out;
+}
+
+function collectColors(node, out = []) {
+  for (const item of collectNodes(node)) {
+    if (typeof item.props?.fg === "string") out.push(item.props.fg);
+    if (typeof item.props?.style?.fg === "string") out.push(item.props.style.fg);
+  }
+  return out;
+}
+
+function stripRowPrefix(lines) {
+  return lines.map((line) => line.slice(2)).join(" ");
+}
+
+function panelSlot(host) {
+  return host.slots.find((claim) => claim.append === "session.panel");
+}
+
+function appSlot(host) {
+  return host.slots.find((claim) => claim.append === "app");
+}
+
+function renderPanel(host, panelInput) {
+  return panelSlot(host).render(panelInput);
+}
+
+function waitFor(predicate, timeoutMs = 2500) {
+  const started = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      let ok = false;
+      try {
+        ok = Boolean(predicate());
+      } catch {}
+      if (ok) {
+        resolve();
+        return;
+      }
+      if (Date.now() - started > timeoutMs) {
+        reject(new Error("timed out waiting for condition"));
+        return;
+      }
+      setTimeout(tick, 15);
+    };
+    tick();
+  });
+}
+
+function seedBoard(path, rows, nextId = rows.length + 1) {
+  writeBoard(path, {
+    version: 1,
+    updatedAt: "2026-12-21T00:00:00.000Z",
+    nextId,
+    rows,
+  });
+}
+
+test("TUI plugin registers real session.panel/app slots and keymap toggle, auto-opens on session routes", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    const plugin = createTuiPlugin({ env, watch: false });
+    assert.equal(plugin.id, PLUGIN_ID);
+    assert.equal(PLUGIN_ID, "opencode-project-status");
+    assert.equal(typeof plugin.setup, "function");
+
+    const host = fakeTuiHost();
+    await plugin.setup(host.ctx);
+
+    assert.deepEqual(
+      host.slots.map((claim) => claim.append).sort(),
+      ["app", "session.panel"],
+    );
+    assert.equal(host.layers.length, 1);
+    const layer = host.layers[0]();
+    assert.equal(layer.mode, "global");
+    assert.equal(layer.commands.length, 1);
+    const command = layer.commands[0];
+    assert.equal(command.id, COMMAND_ID);
+    assert.equal(command.bind, KEYBIND);
+    assert.equal(command.palette, true);
+    assert.equal(typeof command.run, "function");
+
+    appSlot(host).render({});
+    assert.equal(host.panel(), undefined);
+
+    // Toggle on a non-session route is safe and explains itself.
+    command.run();
+    assert.equal(host.panel(), undefined);
+    assert.match(host.toasts[0].message, /Open a session/);
+
+    // Entering a session route auto-opens the session panel contribution.
+    host.setRoute({ type: "session", sessionID: "ses-one" });
+    assert.equal(host.panel().name, PANEL_NAME);
+    assert.equal(host.panel().sessionID, "ses-one");
+
+    // Toggle closes the current panel; it stays closed until the route changes or toggled again.
+    command.run();
+    assert.equal(host.panel(), undefined);
+    command.run();
+    assert.equal(host.panel().name, PANEL_NAME);
+    assert.equal(host.panel().sessionID, "ses-one");
+
+    // Moving to another session auto-opens the panel for that session.
+    host.setRoute({ type: "session", sessionID: "ses-two" });
+    assert.equal(host.panel().name, PANEL_NAME);
+    assert.equal(host.panel().sessionID, "ses-two");
+
+    // The exported helper matches the command behavior.
+    toggleProjectStatusPanel(host.ctx);
+    assert.equal(host.panel(), undefined);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI panel renders visible rows in board order with wrapping, blank blocks, and safe empty/malformed boards", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: pending", status: "pending" },
+      { id: 2, subject: "beta: deleted", status: "deleted" },
+      { id: 3, subject: "gamma: active\ncontinued", status: "active" },
+      { id: 4, subject: "delta: archived", status: "archived" },
+      { id: 5, subject: "epsilon: blocked", status: "blocked" },
+    ]);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost({ type: "session", sessionID: "ses-one" });
+    await plugin.setup(host.ctx);
+
+    const panelInput = {
+      name: PANEL_NAME,
+      sessionID: "ses-one",
+      get width() {
+        return host.width();
+      },
+    };
+    const root = renderPanel(host, panelInput);
+    const wide = collectText(root);
+    assert.deepEqual(wide, [
+      "Project status · 3",
+      DIVIDER_40,
+      "",
+      "! alpha: pending",
+      "",
+      "● gamma: active continued",
+      "",
+      "✗ epsilon: blocked",
+    ]);
+    assert.ok(wide.every((line) => !line.includes("\n") && !line.includes("\t")));
+    assert.ok(wide.every((line) => line === line.trimEnd()));
+    assert.equal(wide[0], "Project status · 3");
+    assert.equal(wide[1], DIVIDER_40);
+    assert.equal(wide[2], "");
+    assert.notEqual(wide.at(-1), "");
+    assert.ok(!wide.some((line, index) => line === "" && wide[index + 1] === ""));
+
+    // Width changes are read reactively and re-wrap rows without truncating them.
+    host.setWidth(12);
+    const narrow = collectText(root);
+    assert.deepEqual(narrow, [
+      "Project s…",
+      DIVIDER_10,
+      "",
+      "! alpha:",
+      "  pending",
+      "",
+      "● gamma:",
+      "  active",
+      "  continue",
+      "  d",
+      "",
+      "✗ epsilon:",
+      "  blocked",
+    ]);
+    assert.ok(narrow.every((line) => Array.from(line).length <= contentWidth(12)));
+    assert.ok(narrow.every((line) => line === line.trimEnd()));
+    const narrowBlocks = narrow.slice(3).join("\n").split("\n\n");
+    assert.equal(narrowBlocks.length, 3);
+    assert.deepEqual(
+      narrowBlocks.map((block) => stripRowPrefix(block.split("\n")).replace(/\s+/g, "")),
+      ["alpha:pending", "gamma:activecontinued", "epsilon:blocked"],
+    );
+    const narrowBody = narrow.slice(3).filter((line) => line !== "");
+    assert.ok(narrowBody.every((line) => !line.endsWith("…")));
+    assert.ok(
+      narrowBody.every(
+        (line) =>
+          line.startsWith("! ") ||
+          line.startsWith("● ") ||
+          line.startsWith("✗ ") ||
+          line.startsWith("  "),
+      ),
+    );
+
+    // Returning to a wide pane restores single-line rows in the same blocks.
+    host.setWidth(42);
+    assert.deepEqual(collectText(root), wide);
+
+    // A non-matching panel name renders nothing (other plugins' panels coexist).
+    const otherPanel = {
+      name: "someone-else.panel",
+      sessionID: "ses-one",
+      width: 42,
+    };
+    assert.deepEqual(collectText(renderPanel(host, otherPanel)), []);
+
+    // Missing board.
+    rmSync(env.OMP_PROJECT_STATUS_BOARD, { force: true });
+    const missingRoot = renderPanel(host, {
+      name: PANEL_NAME,
+      sessionID: "ses-one",
+      width: 42,
+    });
+    assert.deepEqual(collectText(missingRoot), [
+      "Project status · 0",
+      DIVIDER_40,
+      "",
+      "No active rows.",
+    ]);
+
+    // Malformed board is safe and reports unavailable without throwing.
+    writeFileSync(env.OMP_PROJECT_STATUS_BOARD, "{bad");
+    const malformedRoot = renderPanel(host, {
+      name: PANEL_NAME,
+      sessionID: "ses-one",
+      width: 42,
+    });
+    assert.deepEqual(collectText(malformedRoot), [
+      "Project status · 0",
+      DIVIDER_40,
+      "",
+      "Project status unavailable",
+      "Board file is malformed.",
+    ]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI panel wraps long subjects and unbreakable tokens into readable blocks across widths", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    const subjects = [
+      "Portstamp: idle; main 34c42bc; PR #16 merged; verifier PASS;",
+      "Beta: pending follow-up",
+      "token: 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ tail",
+    ];
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: subjects[0], status: "active" },
+      { id: 2, subject: subjects[1], status: "pending" },
+      { id: 3, subject: subjects[2], status: "blocked" },
+    ]);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost({ type: "session", sessionID: "ses-wrap" });
+    await plugin.setup(host.ctx);
+    const panelInput = {
+      name: PANEL_NAME,
+      sessionID: "ses-wrap",
+      get width() {
+        return host.width();
+      },
+    };
+    const root = renderPanel(host, panelInput);
+    const wide = collectText(root);
+    assert.deepEqual(wide, [
+      "Project status · 3",
+      DIVIDER_40,
+      "",
+      "✓ Portstamp: idle; main 34c42bc; PR #16",
+      "  merged; verifier PASS;",
+      "",
+      "! Beta: pending follow-up",
+      "",
+      "✗ token:",
+      "  0123456789abcdefghijklmnopqrstuvwxyzAB",
+      "  CDEFGHIJKLMNOPQRSTUVWXYZ tail",
+    ]);
+    assert.ok(wide.every((line) => Array.from(line).length <= contentWidth(42)));
+    assert.ok(wide.every((line) => line === line.trimEnd()));
+    assert.equal(wide[0], "Project status · 3");
+    assert.equal(wide[1], DIVIDER_40);
+    assert.equal(wide[2], "");
+    assert.equal(wide.at(-1), "  CDEFGHIJKLMNOPQRSTUVWXYZ tail");
+
+    for (const width of [12, 3, 80]) {
+      host.setWidth(width);
+      const lines = collectText(root);
+      const maxWidth = contentWidth(width);
+      assert.ok(lines.every((line) => Array.from(line).length <= maxWidth));
+      assert.ok(lines.every((line) => line === line.trimEnd()));
+      assert.ok(lines.every((line) => !line.includes("\n") && !line.includes("\t")));
+      assert.equal(lines[0].length > 0, true);
+      assert.equal(lines[1], "─".repeat(maxWidth));
+      assert.equal(lines[2], "");
+      assert.notEqual(lines.at(-1), "");
+      assert.ok(!lines.some((line, index) => line === "" && lines[index + 1] === ""));
+      assert.ok(!lines.slice(3).some((line) => line.endsWith("…")));
+      const blocks = lines.slice(3).join("\n").split("\n\n");
+      assert.equal(blocks.length, 3, `expected three project blocks at width ${width}`);
+      assert.deepEqual(
+        blocks.map((block) => stripRowPrefix(block.split("\n")).replace(/\s+/g, "")),
+        subjects.map((subject) => subject.replace(/\s+/g, "")),
+      );
+    }
+
+    host.setWidth(12);
+    const narrow = collectText(root);
+    const narrowBlocks = narrow.slice(3).join("\n").split("\n\n");
+    assert.ok(narrowBlocks[0].includes("\n"), "long subject did not wrap at narrow width");
+    assert.equal(
+      stripRowPrefix(narrowBlocks[0].split("\n")).replace(/\s+/g, ""),
+      subjects[0].replace(/\s+/g, ""),
+    );
+
+    host.setWidth(80);
+    const extraWide = collectText(root);
+    assert.deepEqual(extraWide, [
+      "Project status · 3",
+      "─".repeat(78),
+      "",
+      `✓ ${subjects[0]}`,
+      "",
+      `! ${subjects[1]}`,
+      "",
+      `✗ ${subjects[2]}`,
+    ]);
+
+    host.setWidth(42);
+    assert.deepEqual(collectText(root), wide);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI panel refreshes on board file changes and on session route/session changes", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "reactive: first state", status: "pending" },
+    ]);
+
+    // File-watch refresh keeps the mounted panel reactive.
+    const watchedPlugin = createTuiPlugin({ env, pollIntervalMs: 25 });
+    const watchedHost = fakeTuiHost({ type: "session", sessionID: "ses-one" });
+    await watchedPlugin.setup(watchedHost.ctx);
+    const watchedRoot = renderPanel(watchedHost, {
+      name: PANEL_NAME,
+      sessionID: "ses-one",
+      width: 42,
+    });
+    assert.deepEqual(collectText(watchedRoot), [
+      "Project status · 1",
+      DIVIDER_40,
+      "",
+      "! reactive: first state",
+    ]);
+
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "reactive: second state", status: "active" },
+      { id: 2, subject: "reactive: added row", status: "pending" },
+      { id: 3, subject: "reactive: deleted row", status: "deleted" },
+    ]);
+    await waitFor(() => collectText(watchedRoot).includes("● reactive: second state"));
+    assert.deepEqual(collectText(watchedRoot), [
+      "Project status · 2",
+      DIVIDER_40,
+      "",
+      "● reactive: second state",
+      "",
+      "! reactive: added row",
+    ]);
+
+    // With the file watcher disabled, changing the panel's sessionID still re-reads the board.
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "session: before", status: "pending" },
+    ]);
+    const sessionPlugin = createTuiPlugin({ env, watch: false });
+    const sessionHost = fakeTuiHost({ type: "session", sessionID: "ses-one" });
+    await sessionPlugin.setup(sessionHost.ctx);
+    const [sessionID, setSessionID] = fallbackRuntime.solid.createSignal("ses-one");
+    const sessionRoot = renderPanel(sessionHost, {
+      name: PANEL_NAME,
+      get sessionID() {
+        return sessionID();
+      },
+      width: 42,
+    });
+    assert.deepEqual(collectText(sessionRoot), [
+      "Project status · 1",
+      DIVIDER_40,
+      "",
+      "! session: before",
+    ]);
+
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "session: after", status: "pending" },
+    ]);
+    setSessionID("ses-two");
+    assert.deepEqual(collectText(sessionRoot), [
+      "Project status · 1",
+      DIVIDER_40,
+      "",
+      "! session: after",
+    ]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI panel renders real JSX tree styling from host theme tokens for header, glyphs, names, details, and divider", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      {
+        id: 1,
+        subject: "Portstamp: idle; main 34c42bc; PR #16 merged; verifier PASS; CI green",
+        status: "active",
+      },
+      { id: 2, subject: "pstack-setup: awaits approval", status: "pending" },
+      { id: 3, subject: "Reminders: active", status: "active" },
+      { id: 4, subject: "Dctlab: blockers parked", status: "pending" },
+      { id: 5, subject: "Injection Sentinel: PASS/merged/green", status: "active" },
+      { id: 6, subject: "Chief runtime: merged+live", status: "active" },
+      { id: 7, subject: "plain: subject", status: "watching" },
+    ]);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost({ type: "session", sessionID: "ses-style" });
+    await plugin.setup(host.ctx);
+    const root = renderPanel(host, {
+      name: PANEL_NAME,
+      sessionID: "ses-style",
+      width: 42,
+    });
+    assert.equal(root.type, "box");
+    assert.equal(root.props.flexDirection, "column");
+    assert.equal(root.props.paddingLeft, 1);
+    assert.equal(root.props.paddingRight, 1);
+
+    const texts = collectNodes(root).filter((node) => node.type === "text");
+    assert.equal(texts[0].props.fg, TEST_THEME.hue.accent[200]);
+    assert.equal(texts[0].props.children.type, "b");
+    assert.equal(texts[0].props.children.props.children, "Project status · 7");
+    assert.equal(texts[1].props.fg, TEST_THEME.border.base);
+    assert.equal(texts[1].props.children, DIVIDER_40);
+    assert.deepEqual(collectText(texts[2]), [""]);
+
+    const lines = collectText(root);
+    assert.deepEqual(lines.slice(3).filter((line) => line !== ""), [
+      "✓ Portstamp: idle; main 34c42bc; PR #16",
+      "  merged; verifier PASS; CI green",
+      "! pstack-setup: awaits approval",
+      "● Reminders: active",
+      "! Dctlab: blockers parked",
+      "✓ Injection Sentinel: PASS/merged/green",
+      "✓ Chief runtime: merged+live",
+      "○ plain: subject",
+    ]);
+
+    const portstampLine = texts[3];
+    const portstampChildren = portstampLine.props.children;
+    assert.equal(portstampLine.type, "text");
+    assert.equal(portstampChildren[0].type, "span");
+    assert.equal(portstampChildren[0].props.style.fg, TEST_THEME.text.feedback.success.base);
+    assert.equal(portstampChildren[0].props.children.type, "b");
+    assert.equal(portstampChildren[0].props.children.props.children, "✓");
+    assert.equal(portstampChildren[1], " ");
+    assert.equal(portstampChildren[2].type, "span");
+    assert.equal(portstampChildren[2].props.style.fg, TEST_THEME.text.base);
+    assert.equal(portstampChildren[2].props.children.type, "b");
+    assert.equal(portstampChildren[2].props.children.props.children, "Portstamp:");
+    assert.equal(portstampChildren[3].type, "span");
+    assert.equal(portstampChildren[3].props.style.fg, TEST_THEME.text.muted);
+    assert.equal(portstampChildren[3].props.children, " idle; main 34c42bc; PR #16");
+
+    const continuation = texts[4];
+    assert.equal(continuation.props.children[0], "  ");
+    assert.equal(continuation.props.children[1].props.style.fg, TEST_THEME.text.muted);
+    assert.equal(continuation.props.children[1].props.children, "merged; verifier PASS; CI green");
+
+    const bySubject = (prefix) => {
+      const index = texts.findIndex((node) => collectText(node).join("").startsWith(prefix));
+      assert.ok(index >= 0, `missing styled line ${prefix}`);
+      return texts[index].props.children[0];
+    };
+    assert.equal(bySubject("! pstack-setup").props.style.fg, TEST_THEME.text.feedback.warning.base);
+    assert.equal(bySubject("● Reminders").props.style.fg, TEST_THEME.hue.cyan[200]);
+    assert.equal(bySubject("! Dctlab").props.style.fg, TEST_THEME.text.feedback.warning.base);
+    assert.equal(bySubject("✓ Injection").props.style.fg, TEST_THEME.text.feedback.success.base);
+    assert.equal(bySubject("✓ Chief").props.style.fg, TEST_THEME.text.feedback.success.base);
+    assert.equal(bySubject("○ plain").props.style.fg, TEST_THEME.text.muted);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI panel falls back to readable unstyled host defaults when theme tokens are missing or partial", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "Portstamp: merged; verifier PASS", status: "active" },
+      { id: 2, subject: "Dctlab: blockers parked", status: "pending" },
+    ]);
+    for (const theme of [undefined, {}, { text: { base: 42, muted: null }, hue: { accent: [] } }]) {
+      const plugin = createTuiPlugin({ env, watch: false });
+      const host = fakeTuiHost({ type: "session", sessionID: "ses-fallback" }, { theme });
+      await plugin.setup(host.ctx);
+      const root = renderPanel(host, {
+        name: PANEL_NAME,
+        sessionID: "ses-fallback",
+        width: 42,
+      });
+      const lines = collectText(root);
+      assert.equal(lines[0], "Project status · 2");
+      assert.equal(lines[1], DIVIDER_40);
+      assert.equal(lines[2], "");
+      assert.equal(lines[3], "✓ Portstamp: merged; verifier PASS");
+      assert.equal(lines[4], "");
+      assert.equal(lines[5], "! Dctlab: blockers parked");
+      assert.deepEqual(collectColors(root), []);
+      const boldNodes = collectNodes(root).filter((node) => node.type === "b");
+      assert.ok(boldNodes.length >= 3);
+      assert.ok(boldNodes.some((node) => node.props.children === "Project status · 2"));
+      assert.ok(boldNodes.some((node) => node.props.children === "Portstamp:"));
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

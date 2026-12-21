@@ -1,0 +1,425 @@
+opencode-project-status verification run 20261221-opencode-project-status-initial
+captured 2026-12-21T06:44:17Z
+
+== environment / doctor ==
+run_id=20261221-opencode-project-status-initial
+root=<owner-home>/Work/opencode-project-status
+node=v26.13.1
+opencode=/usr/sbin/opencode
+capture_proof=<owner-home>/.agents/pstack/enforce/capture-proof
+PASS doctor.node Node >= 22 (v26.13.1)
+PASS doctor.capture-proof <owner-home>/.agents/pstack/enforce/capture-proof executable
+PASS doctor.evidence.strict evidence.yml strict true
+PASS doctor.workflow workflow runs evidence-check.mjs
+PASS doctor.no.personal-path src/ and opencode/ contain no /home/ path
+PASS doctor.scratch-outside scratch outside repo: /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial
+doctor failed=0
+
+== steps (exit and command) ==
+timestamp	step	exit	command
+2026-12-21T06:44:12Z	unit-tests	0	npm --prefix <owner-home>/Work/opencode-project-status test
+2026-12-21T06:44:12Z	opencode-install	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:12Z	opencode-install-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:12Z	opencode-upsert	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:12Z	opencode-list	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:12Z	opencode-update	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:12Z	opencode-command-notify	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:13Z	opencode-command-fallback	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:13Z	opencode-delete	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:13Z	opencode-error-unknown	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:13Z	opencode-error-delete-missing	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:13Z	opencode-error-subject	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:13Z	opencode-error-invalid-json	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:14Z	opencode-error-invalid-row	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:14Z	opencode-gate-missing	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:14Z	opencode-gate-mismatch	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:14Z	opencode-gate-mismatch-command	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:14Z	opencode-gate-real-ended-list	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:14Z	opencode-gate-real-ended-upsert	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:15Z	opencode-gate-real-ended-delete	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:15Z	opencode-gate-real-ended-command	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:15Z	opencode-gate-real-nexttask-list	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:15Z	opencode-gate-real-chief-list	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:16Z	opencode-real-runtime	1	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:16Z	opencode-uninstall	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:16Z	opencode-uninstall-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:16Z	opencode-tui-install	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:17Z	opencode-tui-install-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:17Z	opencode-tui-drive	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:17Z	opencode-tui-uninstall	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+2026-12-21T06:44:17Z	opencode-tui-uninstall-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/...
+
+== unit tests (tail) ==
+✔ tone derivation follows error > warning > success > active > neutral with real board subjects (1.068198ms)
+✔ project subject parsing keeps every word and styles the name before the first colon (0.456032ms)
+✔ panel model styles role segments with hanging indent and wraps without losing subject words (0.870388ms)
+✔ theme palette resolves OpenCode semantic tokens and safely falls back when missing or partial (1.538366ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1601.945085
+
+== key assertions (110 passed, 0 failed) ==
+PASS doctor.node Node >= 22 (v26.13.1)
+PASS doctor.capture-proof <owner-home>/.agents/pstack/enforce/capture-proof executable
+PASS doctor.evidence.strict evidence.yml strict true
+PASS doctor.workflow workflow runs evidence-check.mjs
+PASS doctor.no.personal-path src/ and opencode/ contain no /home/ path
+PASS doctor.scratch-outside scratch outside repo: /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial
+PASS step:unit-tests exit=0
+PASS opencode.step.opencode-install expected exit 0, got 0
+PASS opencode.step.opencode-install-idempotent expected exit 0, got 0
+PASS opencode.step.opencode-upsert expected exit 0, got 0
+PASS opencode.step.opencode-list expected exit 0, got 0
+PASS opencode.step.opencode-update expected exit 0, got 0
+PASS opencode.step.opencode-command-notify expected exit 0, got 0
+PASS opencode.step.opencode-command-fallback expected exit 0, got 0
+PASS opencode.step.opencode-delete expected exit 0, got 0
+PASS opencode.step.opencode-error-unknown expected exit 0, got 0
+PASS opencode.step.opencode-error-delete-missing expected exit 0, got 0
+PASS opencode.step.opencode-error-subject expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-json expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-row expected exit 0, got 0
+PASS opencode.step.opencode-gate-missing expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-upsert expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-delete expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-nexttask-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-chief-list expected exit 0, got 0
+PASS opencode.step.opencode-uninstall expected exit 0, got 0
+PASS opencode.step.opencode-uninstall-idempotent expected exit 0, got 0
+PASS opencode.plugin.registration installed OpenCode plugin registered project_status tool and project-status command
+PASS opencode.install.layout install copied plugin and shared board helper into temp config dir
+PASS opencode.install.idempotent second install run reported unchanged files
+PASS opencode.upsert.output installed OpenCode plugin returned created row text and details
+PASS opencode.list.output installed OpenCode plugin list output shows the persisted row
+PASS opencode.update.output installed OpenCode plugin update output shows edited row with owner preserved
+PASS opencode.delete.output installed OpenCode plugin delete output shows removed row
+PASS opencode.upsert.board opencode-board-after-upsert.json matches expected canonical row
+PASS opencode.update.board opencode-board-after-update.json preserves owner and nextId while updating fields
+PASS opencode.delete.board opencode-board-after-delete.json has no rows and keeps nextId
+PASS opencode.file.mode.0600 board file mode 600
+PASS opencode.parent.mode.0700 board dir mode 700
+PASS opencode.board.atomic.clean board directory contains only board.json after atomic writes
+PASS opencode.command.notify command notified rendered board when ctx.ui.notify exists
+PASS opencode.command.fallback command printed rendered board when ctx.ui.notify is absent
+PASS opencode.error.unknown unknown action rejected with explicit error
+PASS opencode.error.delete-missing deleting a missing row rejected with explicit error
+PASS opencode.error.subject blank subject rejected with explicit error
+PASS opencode.error.invalid-json invalid board JSON rejected and file left unmutated
+PASS opencode.error.invalid-row invalid row rejected and file left unmutated
+PASS opencode.error.no-mutation validation errors left the main board unchanged
+PASS opencode.gating.missing missing chief.json silently no-ops and writes no board
+PASS opencode.gating.mismatch mismatched chief.json silently no-ops, writes no board, and stays read-only
+PASS opencode.gating.command mismatched chief.json command silently no-ops without notify
+PASS opencode.gating.real-fixture real-shaped fixture has live chief.sessionId plus ended/nextTask session ids
+PASS opencode.gating.real-ended-list shadow session id from ended[] silently no-ops on list
+PASS opencode.gating.real-ended-upsert shadow session id from ended[] silently no-ops on upsert
+PASS opencode.gating.real-ended-delete shadow session id from ended[] silently no-ops on delete
+PASS opencode.gating.real-ended-command shadow session id from ended[] command silently no-ops without notify
+PASS opencode.gating.real-nexttask nextTask session id silently no-ops on list
+PASS opencode.gating.real-ended.no-write real-shaped chief.json stayed read-only and denied calls left seeded board unchanged
+PASS opencode.gating.real-chief live chief.sessionId from real-shaped chief.json still authorizes tool
+PASS opencode.real-runtime.attempt real OpenCode isolated runtime attempted (exit 1); see opencode-real-runtime logs
+PASS opencode.uninstall.clean uninstall removed only installed plugin/helper and left unrelated, omp, and Pi files untouched
+PASS opencode.uninstall.idempotent second uninstall run reported absent files
+PASS opencode-tui.step.opencode-tui-install expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-install-idempotent expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-drive expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall-idempotent expected exit 0, got 0
+PASS opencode-tui.install.layout install created only the opencode-project-status TUI directory/files with 0600 files in 0700 dir and rewritten helper import; server/unrelated files remain
+PASS opencode-tui.install.idempotent second TUI install run reported unchanged files
+PASS opencode-tui.plugin.registration installed TUI plugin registered session.panel/app slots and toggle keymap command through fake TUI host
+PASS opencode-tui.panel.auto-open.toggle.route panel did not auto-open on home, auto-opened on session route, toggled close/open, and reopened on route change
+PASS opencode-tui.panel.render panel rendered styled header/count/divider and glyph-marked wrapped rows in board order, collapsed newlines, excluded deleted/archived rows, and separated heading/projects with single blank lines
+PASS opencode-tui.panel.style styled JSX tree used host theme tokens for accent header, border divider, tone glyphs, bold names, and muted wrapped detail with hanging indent
+PASS opencode-tui.panel.theme.fallback missing theme rendered the same glyph/bold hierarchy without hardcoded colors
+PASS opencode-tui.panel.wrap.spacing fake-host drive printed wrapped multi-line project blocks with hanging indent, tone glyphs, and blank separator lines to the visual proof log
+PASS opencode-tui.panel.width narrow width re-wrapped every row within content width with hanging indent and no truncation/content loss, widened back reactively, and another plugin's panel rendered nothing
+PASS opencode-tui.panel.empty.malformed missing board showed safe empty view and malformed board showed safe unavailable view with header/count/divider spacing and no trailing spaces
+PASS opencode-tui.panel.refresh mounted panel refreshed reactively on board file change and on session route change with styled header and project block spacing
+PASS opencode-tui.board.modes canonical board writes kept 0600 file in 0700 parent; malformed fixture stayed unchanged
+PASS opencode-tui.uninstall.clean uninstall removed only its own TUI files/dir and left server plugin/helper, unrelated TUI plugin, and Pi/omp sentinels untouched
+PASS opencode-tui.uninstall.idempotent second TUI uninstall run reported absent files
+
+== OpenCode board plugin (installed layout / fake V2 host) ==
+created /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/lib/omp-project-status/board.js
+created /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/lib/omp-project-status/board-actions.js
+created /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/plugins/omp-project-status.js
+config_dir=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode
+unchanged /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/lib/omp-project-status/board.js
+unchanged /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/lib/omp-project-status/board-actions.js
+unchanged /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/plugins/omp-project-status.js
+config_dir=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Created row.
+#1 [pending] verify-opencode: initial state
+    created by installed OpenCode board plugin
+    Owner: owner-verify
+    Updated: 2026-12-21T06:44:12.520Z
+Board: /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/state/board.json (1 row)
+RESULT_DETAILS:
+{"action":"upsert","boardPath":"/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/state/board.json","created":true,"row":{"id":1,"subject":"verify-opencode: initial state","status":"pending","description":"created by installed OpenCode board plugin","owner":"owner-verify","metadata":{},"updatedAt":"2026-12-21T06:44:12.520Z"},"count":1,"updatedAt":"2026-12-21T06:44:12.520Z"}
+
+== OpenCode board JSON after upsert ==
+{
+  "version": 1,
+  "updatedAt": "2026-12-21T06:44:12.520Z",
+  "nextId": 2,
+  "rows": [
+    {
+      "id": 1,
+      "subject": "verify-opencode: initial state",
+      "status": "pending",
+      "description": "created by installed OpenCode board plugin",
+      "owner": "owner-verify",
+      "metadata": {},
+      "updatedAt": "2026-12-21T06:44:12.520Z"
+    }
+  ]
+}
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Updated row.
+#1 [blocked] verify-opencode: blocked state
+    updated by installed OpenCode board plugin
+    Owner: owner-verify
+    Updated: 2026-12-21T06:44:12.811Z
+Board: /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/state/board.json (1 row)
+RESULT_DETAILS:
+{"action":"upsert","boardPath":"/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/state/board.json","created":false,"row":{"id":1,"subject":"verify-opencode: blocked state","status":"blocked","description":"updated by installed OpenCode board plugin","owner":"owner-verify","metadata":{},"updatedAt":"2026-12-21T06:44:12.811Z"},"count":1,"updatedAt":"2026-12-21T06:44:12.811Z"}
+
+== OpenCode command notify ==
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+NOTIFY level=info
+Project status board (2 rows) - updated 2026-12-20T00:05:00.000Z
+Board: /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/command-board.json
+#1 [pending] example: current state
+    Waiting on review; next step is to merge after checks pass.
+    Updated: 2026-12-20T00:02:00.000Z
+#2 [pending] other: queued
+    Next step after example lands.
+    Owner: team
+    Updated: 2026-12-20T00:02:00.000Z
+COMMAND_RETURNED:
+Project status board (2 rows) - updated 2026-12-20T00:05:00.000Z
+Board: /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/command-board.json
+#1 [pending] example: current state
+    Waiting on review; next step is to merge after checks pass.
+    Updated: 2026-12-20T00:02:00.000Z
+#2 [pending] other: queued
+    Next step after example lands.
+    Owner: team
+    Updated: 2026-12-20T00:02:00.000Z
+
+== OpenCode gating (missing/mismatched chief.json) ==
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+
+== OpenCode gating regression (real-shaped chief.json: ended/nextTask ids denied, live Chief allowed) ==
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+COMMAND_RETURNED:
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Project status board (2 rows) - updated 2026-12-20T00:05:00.000Z
+Board: /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/real-ended-board.json
+#1 [pending] example: current state
+    Waiting on review; next step is to merge after checks pass.
+    Updated: 2026-12-20T00:02:00.000Z
+#2 [pending] other: queued
+    Next step after example lands.
+    Owner: team
+    Updated: 2026-12-20T00:02:00.000Z
+RESULT_DETAILS:
+{"action":"list","boardPath":"/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/real-ended-board.json","count":2,"updatedAt":"2026-12-20T00:05:00.000Z","nextId":3,"rows":[{"id":1,"subject":"example: current state","status":"pending","description":"Waiting on review; next step is to merge after checks pass.","owner":"","metadata":{"source":"example"},"updatedAt":"2026-12-20T00:02:00.000Z"},{"id":2,"subject":"other: queued","status":"pending","description":"Next step after example lands.","owner":"team","metadata":{},"updatedAt":"2026-12-20T00:02:00.000Z"}]}
+
+== OpenCode uninstall ==
+removed /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/lib/omp-project-status/board.js
+removed /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/lib/omp-project-status/board-actions.js
+removed /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode/plugins/omp-project-status.js
+config_dir=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode/config/opencode
+
+== OpenCode TUI project-status plugin (installed layout / fake TUI host) ==
+created /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+created /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+created /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+created /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode
+unchanged /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+unchanged /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+unchanged /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+unchanged /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode
+PLUGIN_ID opencode-project-status
+SLOTS append=app,append=session.panel
+KEYMAP mode=global command=opencode-project-status.toggle bind=<leader>d palette=true
+AUTO_OPEN_HOME=undefined
+PANEL_OPEN name=opencode-project-status.board session=verify-session-1
+TOGGLE_CLOSE=closed
+TOGGLE_OPEN=open
+ROUTE_PANEL_SESSION=verify-session-2
+PANEL_TEXT_JSON=["Project status · 9","────────────────────────────────────────","","✓ Portstamp: idle; main 34c42bc; PR #16","  merged; verifier PASS; CI green","","! pstack-setup: awaits approval","","● Reminders: active","","! Dctlab: blockers parked","","✓ Injection Sentinel: PASS/merged/green","","✓ Chief runtime: merged+live","","● verify-tui: active row with a longer","  subject that wraps cleanly across","  lines","","✗ verify-tui: blocked row","","○ plain: subject"]
+PANEL_RENDER_BEGIN width=42
+Project status · 9
+────────────────────────────────────────
+
+✓ Portstamp: idle; main 34c42bc; PR #16
+  merged; verifier PASS; CI green
+
+! pstack-setup: awaits approval
+
+● Reminders: active
+
+! Dctlab: blockers parked
+
+✓ Injection Sentinel: PASS/merged/green
+
+✓ Chief runtime: merged+live
+
+● verify-tui: active row with a longer
+  subject that wraps cleanly across
+  lines
+
+✗ verify-tui: blocked row
+
+○ plain: subject
+PANEL_RENDER_END
+PANEL_STYLE_JSON={"headerFg":"#82b4fb","headerBold":true,"dividerFg":"#393f4a","dividerWidth":40,"glyphs":{"success":"✓","warning":"!","active":"●","error":"✗","neutral":"○"},"firstRow":{"glyphFg":"#aad482","nameBold":true,"nameFg":"#e0e0e1","detailFg":"#9398a2"},"continuationIndent":2}
+STYLE_THEME header=#82b4fb divider=#393f4a name=#e0e0e1 detail=#9398a2 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2
+STYLE_ROLES header=accent+bold divider=border+bold text glyph=tone+bold name=base+bold detail=muted continuation=2-space-indent
+NARROW_TEXT_JSON=["Project s…","──────────","","✓ Portstam","  p: idle;","  main","  34c42bc;","  PR #16","  merged;","  verifier","  PASS; CI","  green","","! pstack-s","  etup:","  awaits","  approval","","● Reminder","  s:","  active","","! Dctlab:","  blockers","  parked","","✓ Injectio","  n","  Sentinel","  :","  PASS/mer","  ged/gree","  n","","✓ Chief","  runtime:","  merged+l","  ive","","● verify-t","  ui:","  active","  row with","  a longer","  subject","  that","  wraps","  cleanly","  across","  lines","","✗ verify-t","  ui:","  blocked","  row","","○ plain:","  subject"]
+NARROW_MAX=10
+NARROW_RENDER_BEGIN width=12
+Project s…
+──────────
+
+✓ Portstam
+  p: idle;
+  main
+  34c42bc;
+  PR #16
+  merged;
+  verifier
+  PASS; CI
+  green
+
+! pstack-s
+  etup:
+  awaits
+  approval
+
+● Reminder
+  s:
+  active
+
+! Dctlab:
+  blockers
+  parked
+
+✓ Injectio
+  n
+  Sentinel
+  :
+  PASS/mer
+  ged/gree
+  n
+
+✓ Chief
+  runtime:
+  merged+l
+  ive
+
+● verify-t
+  ui:
+  active
+  row with
+  a longer
+  subject
+  that
+  wraps
+  cleanly
+  across
+  lines
+
+✗ verify-t
+  ui:
+  blocked
+  row
+
+○ plain:
+  subject
+NARROW_RENDER_END
+REWIDEN_MATCH=true
+MISSING_THEME_TEXT_JSON=["Project status · 9","────────────────────────────────────────","","✓ Portstamp: idle; main 34c42bc; PR #16","  merged; verifier PASS; CI green","","! pstack-setup: awaits approval","","● Reminders: active","","! Dctlab: blockers parked","","✓ Injection Sentinel: PASS/merged/green","","✓ Chief runtime: merged+live","","● verify-tui: active row with a longer","  subject that wraps cleanly across","  lines","","✗ verify-tui: blocked row","","○ plain: subject"]
+MISSING_THEME_COLORS_JSON=[]
+MISSING_THEME_OK=true
+OTHER_PANEL_TEXT_JSON=[]
+MISSING_TEXT_JSON=["Project status · 0","────────────────────────────────────────","","No active rows."]
+MALFORMED_TEXT_JSON=["Project status · 0","────────────────────────────────────────","","Project status unavailable","Board file is malformed."]
+REFRESH_BEFORE_JSON=["Project status · 1","────────────────────────────────────────","","! refresh: before"]
+REFRESH_AFTER_JSON=["Project status · 2","────────────────────────────────────────","","● refresh: after","","! refresh: added"]
+SESSION_REFRESH_BEFORE_JSON=["Project status · 1","────────────────────────────────────────","","! session: before"]
+SESSION_REFRESH_AFTER_JSON=["Project status · 1","────────────────────────────────────────","","! session: after"]
+DRIVE_OK
+
+== OpenCode TUI project-status uninstall ==
+removed /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+removed /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+removed /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+removed /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261221-opencode-project-status-initial/opencode-tui/config/opencode
+
+== real OpenCode isolated runtime attempt ==
+[91m[1mError: [0mStandalone server exited before reporting readiness
+timestamp=2026-12-21T06:44:15.953Z level=INFO run=8eac53dd message="cli starting" version=2.5.1 channel=latest local=false args="[\"serve\",\"--stdio\",\"--port\",\"0\"]" role=cli
+timestamp=2026-12-21T06:44:16.118Z level=ERROR run=8eac53dd message="cli process failed" cause="Cause([Fail(ServeError (cause: Error: permission denied 127.0.0.1:0))])" args="[\"serve\",\"--stdio\",\"--port\",\"0\"]" role=cli
+timestamp=2026-12-21T06:44:15.789Z level=INFO run=efe315c3 message="cli starting" version=2.5.1 channel=latest local=false args="[\"run\",\"reply with ok\"]" role=cli
+timestamp=2026-12-21T06:44:16.134Z level=ERROR run=efe315c3 message="run could not resolve its server" cause="Error: Standalone server exited before reporting readiness" role=cli

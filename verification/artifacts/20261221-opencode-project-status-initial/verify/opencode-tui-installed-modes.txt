@@ -1,0 +1,5 @@
+700 .
+600 board.js
+600 runtime.js
+600 status.js
+600 tui.js

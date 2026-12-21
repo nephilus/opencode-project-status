@@ -1,0 +1,207 @@
+# opencode-project-status
+
+OpenCode-only project status board integration: an OpenCode V2 server plugin
+(`project_status` tool and `/project-status` command), an OpenCode V2 TUI
+right-pane panel plugin, and their install/uninstall scripts.
+
+This repo was split from `nephilus/omp-project-status` and is maintained
+separately. The omp extension, Pi migration CLI, and Chief pilot live in
+`nephilus/omp-project-status`. This repo carries its own copy of the shared
+board store (`src/board.js`) and board actions (`src/board-actions.js`); it does
+not import from `omp-project-status`.
+
+- No daemon, no server, no shared-state service: one readable JSON file on disk.
+- Server plugin `opencode/plugin.js` registers the `project_status` tool
+  (`list`, `upsert`, `delete`) and the `/project-status` command, gated to the
+  current Chief session.
+- TUI plugin `opencode/tui/` shows ongoing board rows in the OpenCode right
+  session pane with theme-aware styling, auto-open on session routes, and a
+  toggle keybinding.
+- Dependency-free Node.js (>= 22), MIT licensed.
+
+## Quick start
+
+```sh
+npm test
+npm run example
+```
+
+## Board path resolution
+
+Both the tool/command plugin and the TUI panel read and (for the tool) write
+the same canonical board path through `src/board.js`:
+
+1. `boardPath` option (tests/embedding only)
+2. `OMP_PROJECT_STATUS_BOARD` environment variable
+3. `boardPath` in `$XDG_CONFIG_HOME/omp-project-status/config.json` or
+   `~/.config/omp-project-status/config.json` (relative paths resolve from the
+   config file's directory)
+4. Default compatibility order:
+   - `$MOSHI_STATE_DIR/omp-project-status/board.json` when that file already
+     exists (Moshi state compatibility)
+   - `$XDG_STATE_HOME/omp-project-status/board.json` or
+     `~/.local/state/omp-project-status/board.json`
+
+Writes create a missing board directory with mode `0700`, then atomically
+replace the JSON file via a same-directory temporary file with mode `0600` and
+`fsync` + `rename`. Existing parent directories are not chmodded. The file is
+plain readable JSON; do not put secrets in row subjects or descriptions.
+
+Single-writer / last-write-wins: atomic replacement prevents partial files, but
+there is no lock between concurrent writers.
+
+Example config (`$XDG_CONFIG_HOME/omp-project-status/config.json`):
+
+```json
+{
+  "boardPath": "~/.local/state/omp-project-status/board.json"
+}
+```
+
+## Server plugin: `project_status` tool and `/project-status` command
+
+`opencode/plugin.js` is a zero-dependency OpenCode V2 plugin exporting
+`{ id: "omp-project-status", async setup(ctx) {} }`. The legacy plugin id and
+installed file names are kept for live host compatibility with the existing
+install.
+
+Tool `project_status`:
+
+| `action` | Required fields | Result |
+| --- | --- | --- |
+| `list` | — | Readable board text plus details (`boardPath`, `rows`, `count`, `updatedAt`, `nextId`) |
+| `upsert` | `subject` when creating | Updates row `id` or creates a row with the next id; defaults new `status` to `pending`; preserves `owner` and `metadata` on update |
+| `delete` | `id` | Deletes an existing row |
+
+Command `/project-status` shows the same readable board text via
+`ctx.ui.notify(text, "info")` when available, otherwise writes it to stdout,
+and returns the text.
+
+### Chief-session gating
+
+The OpenCode plugin is loaded for every OpenCode session (including workers and
+subagents), so the tool and command only act for the current Chief session. The
+plugin reads `$MOSHI_STATE_DIR/chief.json` or
+`~/.local/state/moshi/chief.json` read-only and compares the session id in
+explicit live Chief fields (`chief.sessionId`, `chief.sessionID`,
+`chief.session_id`, `chief.session`, or top-level fallbacks
+`chiefSessionId`/`chiefSessionID`/`sessionId`/`sessionID`/`session_id`/`session`)
+against the OpenCode `context.sessionID` (or command invocation `sessionID`).
+
+Session ids under `ended[]`, `nextTask`, or arbitrary task records never
+authorize a session. Missing, malformed, or mismatched `chief.json` and a
+missing/mismatched session id are a silent no-op: the tool returns
+`{ content: "" }`, the command returns `""` with no notify/stdout, nothing is
+written, and `chief.json` is never modified.
+
+### Install / uninstall
+
+Install/uninstall only runs with an explicit target; nothing is written to a
+real HOME unless passed explicitly:
+
+```sh
+node opencode/install.mjs install --target-home <dir>
+node opencode/install.mjs uninstall --target-home <dir>
+# or: node opencode/install.mjs install --config-dir <opencode-config-dir>
+```
+
+`--target-home <dir>` resolves the OpenCode config directory as
+`$XDG_CONFIG_HOME/opencode` when `XDG_CONFIG_HOME` is set, else
+`<dir>/.config/opencode`. Installed layout:
+
+- `<config>/plugins/omp-project-status.js` — plugin source with its import
+  rewritten to the installed helper (portable, no repo path dependency).
+- `<config>/lib/omp-project-status/board-actions.js` — copy of
+  `src/board-actions.js`.
+- `<config>/lib/omp-project-status/board.js` — copy of `src/board.js`.
+
+Install is idempotent (`created` then `unchanged`); existing files with
+different content are refused, not overwritten. Uninstall removes only files
+whose content matches the installed plugin/helper, removes empty helper
+directories it leaves behind, is idempotent (`absent` on rerun), and leaves
+unrelated OpenCode files untouched.
+
+## TUI panel plugin: `opencode-project-status`
+
+`opencode/tui/{plugin.js,status.js,runtime.js}` is a read-only OpenCode V2 TUI
+plugin installed into its own directory by `opencode/install-tui.mjs` (it never
+touches the server plugin files above):
+
+```sh
+node opencode/install-tui.mjs install --target-home <dir>
+node opencode/install-tui.mjs uninstall --target-home <dir>
+# or: node opencode/install-tui.mjs install --config-dir <opencode-config-dir>
+```
+
+Installed layout under `<config>/plugins/opencode-project-status/`:
+`tui.js` (default export `{ id: "opencode-project-status", setup(ctx) }`),
+`status.js`, `runtime.js`, and a copy of canonical `board.js`. Install is
+explicit-target only, writes atomic `0600` files in `0700` dirs, is idempotent,
+refuses foreign/modified files, and uninstall removes only its own files and
+empty dirs.
+
+Behavior:
+
+- **Panel and auto-open** — registers the `session.panel` contribution
+  `opencode-project-status.board` and an `app` slot effect that opens the panel
+  on session routes. Manually closing it stays closed on that route until the
+  next session route change or toggle.
+- **Toggle** — global keymap command `opencode-project-status.toggle`
+  (palette: **Toggle project status panel**), bound to `<leader>d`. Non-session
+  routes show an info toast.
+- **Rendering** — header `Project status · N` in bold accent, width-matched `─`
+  divider in the border color, one blank line, then filtered rows in board
+  order as glyph-marked project blocks (`✗` error, `!` warning, `✓` success,
+  `●` active, `○` neutral), with the name before the first `:` bold and detail
+  muted, two-column hanging indent on wrapped continuation lines, and one blank
+  line between blocks. Rows with status `deleted`/`archived` (or metadata flags)
+  are omitted. Words wrap to panel content width without `…` truncation; width
+  changes re-wrap reactively. Missing/empty/deleted-only boards show
+  `No active rows.`; malformed boards show `Project status unavailable` and a
+  safe detail line without throwing. All colors come from `context.theme`
+  semantic tokens; missing/partial themes omit colors and keep glyph/bold
+  hierarchy.
+- **Refresh** — watches the resolved board directory with debounce plus poll
+  fallback and re-reads on reactive `panel.sessionID` changes. Read-only: no
+  board writes, no change to Chief-session gating.
+
+## State format
+
+```json
+{
+  "version": 1,
+  "updatedAt": "2026-12-20T00:05:00.000Z",
+  "nextId": 3,
+  "rows": [
+    {
+      "id": 1,
+      "subject": "example: current state",
+      "status": "pending",
+      "description": "Waiting on review; next step is to merge after checks pass.",
+      "owner": "",
+      "metadata": { "source": "example" },
+      "updatedAt": "2026-12-20T00:02:00.000Z"
+    }
+  ]
+}
+```
+
+Row fields: `id` (positive integer), `subject` (status line such as
+`project-name: concise current state`), `status`, `description`, `owner`,
+`metadata`, `updatedAt`.
+
+## Verification
+
+The project-local verification skill drives the real installed plugin through a
+fake OpenCode V2 server host and the installed TUI plugin through a fake OpenCode
+V2 TUI host in temp HOME/XDG state, then renders terminal visual proof. See
+`.agents/skills/verify-opencode-project-status/SKILL.md`.
+
+```sh
+VERIFY_RUN_ID=20261221-opencode-project-status-initial \
+  bash .agents/skills/verify-opencode-project-status/scripts/verify.sh all
+```
+
+Live OpenCode server/TUI runtime loading, live TUI screenshots, and applying
+the install to a real `~/.config/opencode` are owner host steps and NOT VERIFIED
+in the sandbox.

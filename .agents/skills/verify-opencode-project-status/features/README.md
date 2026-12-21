@@ -1,0 +1,10 @@
+# Features map
+
+| Feature | User-visible surface | Drive command | Detailed doc |
+| --- | --- | --- | --- |
+| `opencode` | Installed OpenCode V2 server board plugin via fake host (tool, command, Chief gating, install/uninstall) | `verify.sh drive opencode` | `opencode-board.md` |
+| `opencode-tui` | Installed OpenCode V2 TUI project-status panel via fake TUI host (session.panel/app slots, keymap toggle, theme-aware header/count/divider, tone glyphs, bold name/muted detail hanging indent, wrapped project blocks with blank separators, filtering, width re-wrap, missing-theme fallback, refresh, install/uninstall) | `verify.sh drive opencode-tui` | `opencode-project-status-tui.md` |
+| `visual-proof` | Rendered terminal proof from real fake-host logs | `verify.sh drive visual-proof` | `SKILL.md` Visual proof section |
+| repo gates | Strict evidence checker and pstack ready check | direct commands | `evidence-check.md` |
+
+Run `VERIFY_RUN_ID=<run-id> bash .agents/skills/verify-opencode-project-status/scripts/verify.sh all` from the repository root to drive doctor, unit tests, opencode, opencode-tui, visual-proof, and cleanup.

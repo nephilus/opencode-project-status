@@ -1,0 +1,689 @@
+#!/usr/bin/env node
+import { writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+function fail(message) {
+  process.stderr.write(`opencode-tui-drive.mjs: ${message}\n`);
+  process.exit(2);
+}
+
+const pluginPath = process.env.OPENCODE_TUI_PLUGIN_PATH;
+if (!pluginPath) fail("OPENCODE_TUI_PLUGIN_PATH is required");
+if (!process.env.OMP_PROJECT_STATUS_BOARD) fail("OMP_PROJECT_STATUS_BOARD is required");
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function logLine(line) {
+  process.stdout.write(`${line}\n`);
+}
+
+function logJson(prefix, value) {
+  logLine(`${prefix}=${JSON.stringify(value)}`);
+}
+
+const pluginDir = dirname(pluginPath);
+const mod = await import(`${pathToFileURL(pluginPath).href}?drive=${Date.now()}`);
+const plugin = mod.default;
+const {
+  COMMAND_ID,
+  KEYBIND,
+  PANEL_NAME,
+  PLUGIN_ID,
+  createTuiPlugin,
+} = mod;
+const runtimeMod = await import(pathToFileURL(join(pluginDir, "runtime.js")).href);
+const boardMod = await import(pathToFileURL(join(pluginDir, "board.js")).href);
+const { fallbackRuntime } = runtimeMod;
+const { writeBoard } = boardMod;
+
+function realTheme() {
+  return {
+    hue: {
+      accent: { 200: "#82b4fb" },
+      interactive: { 200: "#82b4fb" },
+      cyan: { 200: "#68d0dd" },
+    },
+    text: {
+      base: "#e0e0e1",
+      muted: "#9398a2",
+      faint: "#666666",
+      action: { primary: { base: "#e0e0e1", focused: "#82b4fb" } },
+      feedback: {
+        error: { base: "#e8828b" },
+        warning: { base: "#f5a742" },
+        success: { base: "#aad482" },
+        info: { base: "#68d0dd" },
+      },
+    },
+    background: { base: "#111111", raised: { base: "#1a1a1a", high: "#222222" } },
+    border: { base: "#393f4a" },
+  };
+}
+
+function seedBoard(path, rows, nextId = rows.length + 1) {
+  writeBoard(path, {
+    version: 1,
+    updatedAt: "2026-12-21T00:00:00.000Z",
+    nextId,
+    rows,
+  });
+}
+
+function createHost(initialRoute = { type: "home" }, initialWidth = 42, options = {}) {
+  const solid = fallbackRuntime.solid;
+  const [route, setRoute] = solid.createSignal(initialRoute);
+  const [panelState, setPanelState] = solid.createSignal(undefined);
+  const [width, setWidth] = solid.createSignal(initialWidth);
+  const slots = [];
+  const layers = [];
+  const toasts = [];
+  const openCalls = [];
+  const theme = Object.prototype.hasOwnProperty.call(options, "theme")
+    ? options.theme
+    : realTheme();
+
+  const ctx = {
+    options: {},
+    theme,
+    ui: {
+      slot(claim) {
+        const placementKeys = ["prepend", "append", "before", "after", "replace"].filter(
+          (key) => claim[key] !== undefined,
+        );
+        assert(placementKeys.length === 1, "slot claim requires exactly one placement key");
+        assert(typeof claim.render === "function", "slot claim requires render");
+        slots.push(claim);
+        return () => {
+          const index = slots.indexOf(claim);
+          if (index >= 0) slots.splice(index, 1);
+        };
+      },
+      router: {
+        current: route,
+        navigate(next) {
+          setRoute(next);
+        },
+      },
+      panel: {
+        open(name) {
+          openCalls.push(name);
+          const currentRoute = route();
+          if (!currentRoute || currentRoute.type !== "session") return false;
+          setPanelState((previous) =>
+            previous &&
+            previous.name === name &&
+            previous.sessionID === currentRoute.sessionID
+              ? previous
+              : { name, sessionID: currentRoute.sessionID },
+          );
+          return true;
+        },
+        close() {
+          setPanelState(undefined);
+        },
+        current() {
+          const currentPanel = panelState();
+          return currentPanel
+            ? { name: currentPanel.name, sessionID: currentPanel.sessionID }
+            : undefined;
+        },
+      },
+      toast: {
+        show(options) {
+          toasts.push(options);
+        },
+      },
+    },
+    keymap: {
+      layer(factory) {
+        layers.push(factory());
+      },
+    },
+  };
+
+  return {
+    ctx,
+    slots,
+    layers,
+    toasts,
+    openCalls,
+    route,
+    setRoute,
+    panel: panelState,
+    width,
+    setWidth,
+    theme,
+  };
+}
+
+function slotFor(host, placement) {
+  const claim = host.slots.find((item) => item.append === placement);
+  assert(claim, `missing ${placement} slot claim`);
+  return claim;
+}
+
+function mountApp(host) {
+  return slotFor(host, "app").render({});
+}
+
+function panelInput(host, overrides = {}) {
+  return {
+    get name() {
+      return overrides.name ?? host.panel()?.name ?? PANEL_NAME;
+    },
+    get sessionID() {
+      return overrides.sessionID ?? host.panel()?.sessionID ?? "";
+    },
+    get width() {
+      return overrides.width ?? host.width();
+    },
+    get presentation() {
+      return "panel";
+    },
+    get focused() {
+      return false;
+    },
+    focus() {},
+    close() {
+      host.ctx.ui.panel.close();
+    },
+    toggleFullscreen() {},
+  };
+}
+
+function flattenText(node) {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(flattenText).join("");
+  if (typeof node === "object") return flattenText(node.props?.children);
+  return "";
+}
+
+function collectText(node, out = []) {
+  if (node === null || node === undefined || typeof node === "boolean") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectText(item, out);
+    return out;
+  }
+  if (typeof node === "object" && typeof node.type === "string") {
+    if (node.type === "text") {
+      out.push(flattenText(node.props.children));
+      return out;
+    }
+    collectText(node.props.children, out);
+  }
+  return out;
+}
+
+function collectNodes(node, out = []) {
+  if (node === null || node === undefined || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectNodes(item, out);
+    return out;
+  }
+  if (typeof node.type === "string") out.push(node);
+  collectNodes(node.props?.children, out);
+  return out;
+}
+
+function collectColors(node, out = []) {
+  for (const item of collectNodes(node)) {
+    if (typeof item.props?.fg === "string") out.push(item.props.fg);
+    if (typeof item.props?.style?.fg === "string") out.push(item.props.style.fg);
+  }
+  return out;
+}
+
+function renderPanel(host, input) {
+  return slotFor(host, "session.panel").render(input);
+}
+
+function waitFor(predicate, timeoutMs = 3000) {
+  const started = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      let ok = false;
+      try {
+        ok = Boolean(predicate());
+      } catch {}
+      if (ok) {
+        resolve();
+        return;
+      }
+      if (Date.now() - started > timeoutMs) {
+        reject(new Error("timed out waiting for condition"));
+        return;
+      }
+      setTimeout(tick, 15);
+    };
+    tick();
+  });
+}
+
+function stripRowPrefix(lines) {
+  return lines.map((line) => line.slice(2)).join(" ");
+}
+
+function expectCleanSpacing(lines, label) {
+  assert(
+    lines.every((line) => !line.includes("\n") && !line.includes("\t")),
+    `${label} rendered line contains raw whitespace control characters`,
+  );
+  assert(
+    lines.every((line) => line === line.trimEnd()),
+    `${label} rendered panel line has trailing spaces`,
+  );
+  assert(
+    lines.length >= 4 &&
+      lines[0].length > 0 &&
+      /^─+$/.test(lines[1]) &&
+      lines[2] === "" &&
+      lines.at(-1) !== "" &&
+      !lines.some((line, index) => line === "" && lines[index + 1] === ""),
+    `${label} panel header/divider/list spacing is not exactly one divider and one blank separator`,
+  );
+}
+
+function expectRowMarkers(lines, label) {
+  const body = lines.slice(3);
+  assert(
+    body.every(
+      (line) =>
+        line === "" ||
+        line.startsWith("  ") ||
+        /^[✓!✗●○] /.test(line),
+    ),
+    `${label} body line missing tone glyph or hanging indent`,
+  );
+  assert(
+    body.every((line) => line === "" || !line.endsWith("…")),
+    `${label} body rows were truncated instead of wrapped`,
+  );
+}
+
+try {
+  const boardPath = process.env.OMP_PROJECT_STATUS_BOARD;
+  const workDir = dirname(boardPath);
+
+  const rows = [
+    {
+      id: 1,
+      subject: "Portstamp: idle; main 34c42bc; PR #16 merged; verifier PASS; CI green",
+      status: "active",
+    },
+    { id: 2, subject: "verify-tui: deleted row", status: "deleted" },
+    { id: 3, subject: "pstack-setup: awaits approval", status: "pending" },
+    { id: 4, subject: "Reminders: active", status: "active" },
+    { id: 5, subject: "verify-tui: archived row", status: "archived" },
+    { id: 6, subject: "Dctlab: blockers parked", status: "pending" },
+    { id: 7, subject: "Injection Sentinel: PASS/merged/green", status: "active" },
+    { id: 8, subject: "Chief runtime: merged+live", status: "active" },
+    {
+      id: 9,
+      subject: "verify-tui: active row with a longer subject that wraps cleanly\nacross lines",
+      status: "active",
+    },
+    { id: 10, subject: "verify-tui: blocked row", status: "blocked" },
+    { id: 11, subject: "plain: subject", status: "watching" },
+  ];
+  const visibleSubjects = rows
+    .filter((row) => row.status !== "deleted" && row.status !== "archived")
+    .map((row) => row.subject.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim());
+  seedBoard(boardPath, rows);
+
+  assert(plugin.id === PLUGIN_ID, `unexpected plugin id ${plugin.id}`);
+  logLine(`PLUGIN_ID ${plugin.id}`);
+
+  // Main installed default plugin through the real V2 TUI context surface.
+  const host = createHost({ type: "home" }, 42);
+  await plugin.setup(host.ctx);
+  logLine(
+    `SLOTS ${host.slots
+      .map((claim) => `append=${claim.append}`)
+      .sort()
+      .join(",")}`,
+  );
+  assert(host.layers.length === 1, "expected one keymap layer");
+  const command = host.layers[0].commands.find((item) => item.id === COMMAND_ID);
+  assert(command, "toggle command missing");
+  logLine(
+    `KEYMAP mode=${host.layers[0].mode} command=${command.id} bind=${command.bind} palette=${command.palette}`,
+  );
+  assert(command.bind === KEYBIND && command.palette === true, "keymap binding mismatch");
+
+  mountApp(host);
+  assert(host.panel() === undefined, "panel must not open on home route");
+  logLine(`AUTO_OPEN_HOME=${JSON.stringify(host.panel())}`);
+
+  host.setRoute({ type: "session", sessionID: "verify-session-1" });
+  assert(host.panel()?.name === PANEL_NAME, "panel did not auto-open on session route");
+  assert(host.panel()?.sessionID === "verify-session-1", "panel sessionID mismatch");
+  logLine(`PANEL_OPEN name=${host.panel().name} session=${host.panel().sessionID}`);
+
+  command.run();
+  assert(host.panel() === undefined, "toggle did not close panel");
+  logLine("TOGGLE_CLOSE=closed");
+  command.run();
+  assert(host.panel()?.sessionID === "verify-session-1", "toggle did not reopen panel");
+  logLine("TOGGLE_OPEN=open");
+
+  host.setRoute({ type: "session", sessionID: "verify-session-2" });
+  assert(host.panel()?.sessionID === "verify-session-2", "route change did not reopen panel");
+  logLine(`ROUTE_PANEL_SESSION=${host.panel().sessionID}`);
+
+  const root = renderPanel(host, panelInput(host));
+  const wideLines = collectText(root);
+  logJson("PANEL_TEXT_JSON", wideLines);
+  logLine("PANEL_RENDER_BEGIN width=42");
+  for (const line of wideLines) logLine(line);
+  logLine("PANEL_RENDER_END");
+  const expectedWide = [
+    "Project status · 9",
+    "────────────────────────────────────────",
+    "",
+    "✓ Portstamp: idle; main 34c42bc; PR #16",
+    "  merged; verifier PASS; CI green",
+    "",
+    "! pstack-setup: awaits approval",
+    "",
+    "● Reminders: active",
+    "",
+    "! Dctlab: blockers parked",
+    "",
+    "✓ Injection Sentinel: PASS/merged/green",
+    "",
+    "✓ Chief runtime: merged+live",
+    "",
+    "● verify-tui: active row with a longer",
+    "  subject that wraps cleanly across",
+    "  lines",
+    "",
+    "✗ verify-tui: blocked row",
+    "",
+    "○ plain: subject",
+  ];
+  assert(
+    JSON.stringify(wideLines) === JSON.stringify(expectedWide),
+    "panel lines did not render styled glyphs/hierarchy/spacing as expected",
+  );
+  expectCleanSpacing(wideLines, "wide");
+  expectRowMarkers(wideLines, "wide");
+
+  const textNodes = collectNodes(root).filter((node) => node.type === "text");
+  const theme = host.theme;
+  assert(textNodes[0].props.fg === theme.hue.accent[200], "header accent theme token not applied");
+  assert(
+    textNodes[0].props.children?.type === "b" &&
+      textNodes[0].props.children.props.children === "Project status · 9",
+    "header title/count not rendered bold",
+  );
+  assert(textNodes[1].props.fg === theme.border.base, "divider border theme token not applied");
+  assert(
+    textNodes[1].props.children === "─".repeat(40),
+    "divider width does not match content width",
+  );
+  assert(flattenText(textNodes[2].props.children) === "", "blank line after divider missing");
+  const portstampSegments = textNodes[3].props.children;
+  assert(portstampSegments[0].type === "span", "glyph span missing");
+  assert(
+    portstampSegments[0].props.children.type === "b" &&
+      portstampSegments[0].props.children.props.children === "✓",
+    "success glyph not bold",
+  );
+  assert(
+    portstampSegments[0].props.style?.fg === theme.text.feedback.success.base,
+    "success glyph color not resolved from theme",
+  );
+  assert(
+    portstampSegments[2].props.children?.type === "b" &&
+      portstampSegments[2].props.children.props.children === "Portstamp:",
+    "project name not bold before first colon",
+  );
+  assert(
+    portstampSegments[2].props.style?.fg === theme.text.base,
+    "project name color not resolved from theme",
+  );
+  assert(
+    portstampSegments[3].props.style?.fg === theme.text.muted,
+    "detail color not resolved from muted theme token",
+  );
+  assert(portstampSegments[3].props.children === " idle; main 34c42bc; PR #16", "detail segment mismatch");
+  assert(textNodes[4].props.children[0] === "  ", "continuation line missing hanging indent");
+  assert(
+    textNodes[4].props.children[1].props.style?.fg === theme.text.muted,
+    "continuation detail not muted",
+  );
+  const glyphFg = (glyph) => {
+    const node = textNodes.find((item) => flattenText(item.props.children).startsWith(`${glyph} `));
+    assert(node, `missing glyph line ${glyph}`);
+    return node.props.children[0].props.style?.fg;
+  };
+  assert(glyphFg("!") === theme.text.feedback.warning.base, "warning glyph color mismatch");
+  assert(glyphFg("●") === theme.hue.cyan[200], "active glyph color mismatch");
+  assert(glyphFg("✗") === theme.text.feedback.error.base, "error glyph color mismatch");
+  assert(glyphFg("○") === theme.text.muted, "neutral glyph color mismatch");
+  logJson("PANEL_STYLE_JSON", {
+    headerFg: textNodes[0].props.fg,
+    headerBold: textNodes[0].props.children.type === "b",
+    dividerFg: textNodes[1].props.fg,
+    dividerWidth: textNodes[1].props.children.length,
+    glyphs: {
+      success: "✓",
+      warning: "!",
+      active: "●",
+      error: "✗",
+      neutral: "○",
+    },
+    firstRow: {
+      glyphFg: portstampSegments[0].props.style.fg,
+      nameBold: portstampSegments[2].props.children.type === "b",
+      nameFg: portstampSegments[2].props.style.fg,
+      detailFg: portstampSegments[3].props.style.fg,
+    },
+    continuationIndent: 2,
+  });
+  logLine(
+    `STYLE_THEME header=${theme.hue.accent[200]} divider=${theme.border.base} name=${theme.text.base} detail=${theme.text.muted} success=${theme.text.feedback.success.base} warning=${theme.text.feedback.warning.base} active=${theme.hue.cyan[200]} error=${theme.text.feedback.error.base} neutral=${theme.text.muted}`,
+  );
+  logLine(
+    "STYLE_ROLES header=accent+bold divider=border+bold text glyph=tone+bold name=base+bold detail=muted continuation=2-space-indent",
+  );
+
+  // Narrow width re-wraps every block with hanging indents instead of truncating it.
+  host.setWidth(12);
+  const narrowLines = collectText(root);
+  const narrowMax = Math.max(...narrowLines.map((line) => Array.from(line).length));
+  logJson("NARROW_TEXT_JSON", narrowLines);
+  logLine(`NARROW_MAX=${narrowMax}`);
+  logLine("NARROW_RENDER_BEGIN width=12");
+  for (const line of narrowLines) logLine(line);
+  logLine("NARROW_RENDER_END");
+  assert(narrowMax <= 10, `narrow render exceeded 10-column content width (${narrowMax})`);
+  expectCleanSpacing(narrowLines, "narrow");
+  expectRowMarkers(narrowLines, "narrow");
+  assert(narrowLines[0] === "Project s…", "narrow header did not truncate safely");
+  assert(narrowLines[1] === "─".repeat(10), "narrow divider width mismatch");
+  const narrowBlocks = narrowLines.slice(3).join("\n").split("\n\n");
+  assert(
+    narrowBlocks.length === visibleSubjects.length,
+    `expected ${visibleSubjects.length} narrow project blocks, got ${narrowBlocks.length}`,
+  );
+  assert(
+    narrowBlocks.every((block, index) => {
+      const lines = block.split("\n");
+      return (
+        lines.length > 0 &&
+        lines.every((line) => line.length > 0) &&
+        stripRowPrefix(lines).replace(/\s+/g, "") === visibleSubjects[index].replace(/\s+/g, "")
+      );
+    }),
+    "narrow wrap lost or reordered project content",
+  );
+
+  // Width changes reactively re-expand the panel to its original wrapping.
+  host.setWidth(42);
+  const rewidened = collectText(root);
+  logLine(`REWIDEN_MATCH=${JSON.stringify(rewidened) === JSON.stringify(wideLines)}`);
+  assert(
+    JSON.stringify(rewidened) === JSON.stringify(wideLines),
+    "panel did not re-wrap after widening",
+  );
+
+  // Missing theme fallback keeps readable glyphs/bold hierarchy without hardcoded colors.
+  const noThemePlugin = createTuiPlugin({
+    env: { ...process.env, OMP_PROJECT_STATUS_BOARD: boardPath },
+    watch: false,
+  });
+  const noThemeHost = createHost(
+    { type: "session", sessionID: "verify-session-no-theme" },
+    42,
+    { theme: undefined },
+  );
+  await noThemePlugin.setup(noThemeHost.ctx);
+  const noThemeRoot = renderPanel(noThemeHost, panelInput(noThemeHost));
+  const noThemeLines = collectText(noThemeRoot);
+  logJson("MISSING_THEME_TEXT_JSON", noThemeLines);
+  assert(
+    JSON.stringify(noThemeLines) === JSON.stringify(wideLines),
+    "missing theme changed rendered content",
+  );
+  const noThemeColors = collectColors(noThemeRoot);
+  logJson("MISSING_THEME_COLORS_JSON", noThemeColors);
+  assert(noThemeColors.length === 0, "missing theme fell back to hardcoded colors");
+  assert(
+    collectNodes(noThemeRoot).some(
+      (node) => node.type === "b" && node.props.children === "Portstamp:",
+    ),
+    "missing theme lost bold project name emphasis",
+  );
+  logLine("MISSING_THEME_OK=true");
+
+  const otherPanelText = collectText(
+    slotFor(host, "session.panel").render({
+      name: "someone-else.panel",
+      sessionID: "verify-session-2",
+      width: 42,
+    }),
+  );
+  logJson("OTHER_PANEL_TEXT_JSON", otherPanelText);
+  assert(otherPanelText.length === 0, "plugin rendered inside another plugin's panel");
+
+  // Missing board.
+  const missingPath = join(workDir, "missing-board.json");
+  const missingPlugin = createTuiPlugin({
+    env: { ...process.env, OMP_PROJECT_STATUS_BOARD: missingPath },
+    watch: false,
+  });
+  const missingHost = createHost({ type: "session", sessionID: "verify-session-missing" });
+  await missingPlugin.setup(missingHost.ctx);
+  const missingText = collectText(renderPanel(missingHost, panelInput(missingHost)));
+  logJson("MISSING_TEXT_JSON", missingText);
+  const expectedMissing = [
+    "Project status · 0",
+    "────────────────────────────────────────",
+    "",
+    "No active rows.",
+  ];
+  assert(
+    JSON.stringify(missingText) === JSON.stringify(expectedMissing),
+    "missing board did not render safe empty view",
+  );
+
+  // Malformed board.
+  const malformedPath = join(workDir, "malformed-board.json");
+  writeFileSync(malformedPath, "{bad");
+  const malformedPlugin = createTuiPlugin({
+    env: { ...process.env, OMP_PROJECT_STATUS_BOARD: malformedPath },
+    watch: false,
+  });
+  const malformedHost = createHost({ type: "session", sessionID: "verify-session-malformed" });
+  await malformedPlugin.setup(malformedHost.ctx);
+  const malformedText = collectText(renderPanel(malformedHost, panelInput(malformedHost)));
+  logJson("MALFORMED_TEXT_JSON", malformedText);
+  assert(
+    JSON.stringify(malformedText) ===
+      JSON.stringify([
+        "Project status · 0",
+        "────────────────────────────────────────",
+        "",
+        "Project status unavailable",
+        "Board file is malformed.",
+      ]),
+    "malformed board did not render safe unavailable view",
+  );
+
+  // Reactive file refresh.
+  const refreshPath = join(workDir, "refresh-board.json");
+  seedBoard(refreshPath, [{ id: 1, subject: "refresh: before", status: "pending" }]);
+  const refreshPlugin = createTuiPlugin({
+    env: { ...process.env, OMP_PROJECT_STATUS_BOARD: refreshPath },
+    pollIntervalMs: 25,
+  });
+  const refreshHost = createHost({ type: "session", sessionID: "verify-session-refresh" });
+  await refreshPlugin.setup(refreshHost.ctx);
+  const refreshRoot = renderPanel(refreshHost, panelInput(refreshHost));
+  const refreshBefore = collectText(refreshRoot);
+  logJson("REFRESH_BEFORE_JSON", refreshBefore);
+  seedBoard(refreshPath, [
+    { id: 1, subject: "refresh: after", status: "active" },
+    { id: 2, subject: "refresh: added", status: "pending" },
+  ]);
+  await waitFor(() => collectText(refreshRoot).includes("● refresh: after"));
+  const refreshAfter = collectText(refreshRoot);
+  logJson("REFRESH_AFTER_JSON", refreshAfter);
+  assert(
+    JSON.stringify(refreshAfter) ===
+      JSON.stringify([
+        "Project status · 2",
+        "────────────────────────────────────────",
+        "",
+        "● refresh: after",
+        "",
+        "! refresh: added",
+      ]),
+    "panel did not refresh on board file change",
+  );
+
+  // Route/session-change refresh with the file watcher disabled.
+  const sessionPath = join(workDir, "session-board.json");
+  seedBoard(sessionPath, [{ id: 1, subject: "session: before", status: "pending" }]);
+  const sessionPlugin = createTuiPlugin({
+    env: { ...process.env, OMP_PROJECT_STATUS_BOARD: sessionPath },
+    watch: false,
+  });
+  const sessionHost = createHost({ type: "session", sessionID: "verify-session-one" });
+  await sessionPlugin.setup(sessionHost.ctx);
+  const [sessionID, setSessionID] = fallbackRuntime.solid.createSignal("verify-session-one");
+  const sessionInput = {
+    name: PANEL_NAME,
+    get sessionID() {
+      return sessionID();
+    },
+    width: 42,
+  };
+  const sessionRoot = renderPanel(sessionHost, sessionInput);
+  const sessionBefore = collectText(sessionRoot);
+  logJson("SESSION_REFRESH_BEFORE_JSON", sessionBefore);
+  seedBoard(sessionPath, [{ id: 1, subject: "session: after", status: "pending" }]);
+  setSessionID("verify-session-two");
+  const sessionAfter = collectText(sessionRoot);
+  logJson("SESSION_REFRESH_AFTER_JSON", sessionAfter);
+  assert(
+    JSON.stringify(sessionAfter) ===
+      JSON.stringify([
+        "Project status · 1",
+        "────────────────────────────────────────",
+        "",
+        "! session: after",
+      ]),
+    "panel did not refresh on session route change",
+  );
+
+  logLine("DRIVE_OK");
+} catch (error) {
+  process.stderr.write(`opencode-tui-drive.mjs failed: ${error?.stack ?? error}\n`);
+  process.exit(1);
+}

@@ -1,0 +1,7 @@
+./lib/omp-project-status/board.js
+./plugins/omp-project-status.js
+./plugins/opencode-project-status/board.js
+./plugins/opencode-project-status/runtime.js
+./plugins/opencode-project-status/status.js
+./plugins/opencode-project-status/tui.js
+./plugins/someone-else/tui.js
