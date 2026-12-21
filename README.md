@@ -15,8 +15,9 @@ not import from `omp-project-status`.
   (`list`, `upsert`, `delete`) and the `/project-status` command, gated to the
   current Chief session.
 - TUI plugin `opencode/tui/` shows ongoing board rows in the OpenCode right
-  session pane with theme-aware styling, auto-open on session routes, and a
-  toggle keybinding.
+  session pane with theme-aware styling, auto-open on session routes, a toggle
+  keybinding, and a separate keyboard composer dialog that dispatches a chosen
+  row plus typed input to the active session.
 - Dependency-free Node.js (>= 22), MIT licensed.
 
 ## Quick start
@@ -123,9 +124,11 @@ unrelated OpenCode files untouched.
 
 ## TUI panel plugin: `opencode-project-status`
 
-`opencode/tui/{plugin.js,status.js,runtime.js}` is a read-only OpenCode V2 TUI
-plugin installed into its own directory by `opencode/install-tui.mjs` (it never
-touches the server plugin files above):
+`opencode/tui/{plugin.js,status.js,compose.js,runtime.js}` is an OpenCode V2
+TUI plugin installed into its own directory by `opencode/install-tui.mjs` (it
+never touches the server plugin files above). The panel rendering is read-only;
+the separate compose command records `metadata.lastDispatch` on the row after a
+successful dispatch:
 
 ```sh
 node opencode/install-tui.mjs install --target-home <dir>
@@ -135,10 +138,10 @@ node opencode/install-tui.mjs uninstall --target-home <dir>
 
 Installed layout under `<config>/plugins/opencode-project-status/`:
 `tui.js` (default export `{ id: "opencode-project-status", setup(ctx) }`),
-`status.js`, `runtime.js`, and a copy of canonical `board.js`. Install is
-explicit-target only, writes atomic `0600` files in `0700` dirs, is idempotent,
-refuses foreign/modified files, and uninstall removes only its own files and
-empty dirs.
+`status.js`, `compose.js`, `runtime.js`, and a copy of canonical `board.js`.
+Install is explicit-target only, writes atomic `0600` files in `0700` dirs, is
+idempotent, refuses foreign/modified files, and uninstall removes only its own
+files and empty dirs.
 
 Behavior:
 
@@ -149,6 +152,23 @@ Behavior:
 - **Toggle** — global keymap command `opencode-project-status.toggle`
   (palette: **Toggle project status panel**), bound to `<leader>d`. Non-session
   routes show an info toast.
+- **Compose** — global keymap command `opencode-project-status.compose`
+  (palette: **Compose from project status**, group `Project`), bound to
+  `<leader>v` (`<leader>d` is the panel toggle and `<leader>p` is already the
+  host media binding; `<leader>v` is free in OpenCode v2.5.1 defaults). Running
+  it on a session route picks a visible board row: pass a row id (`#2` or `2`)
+  or unique subject prefix as the command argument, otherwise the plugin opens
+  its own `ui.dialog.select` row list (falling back to a validated "Project row
+  id" `ui.dialog.prompt` when select is unavailable). It then opens
+  `ui.dialog.prompt` titled with the row subject and placeholder "What do you
+  want to do with this project?", separate from the main TUI composer. On
+  submit it sends `${subject}\nStatus: ${status}\n${description}\n\n${input}`
+  to the active session through `client.session.generate` and updates only that
+  row's `metadata.lastDispatch = { at, sessionID }` (all other fields and
+  metadata keys are preserved, and the board write stays atomic). Cancel or
+  empty input shows an info toast and sends nothing; a non-session route shows
+  a warning toast; a `session.generate` error shows an error toast and leaves
+  the board unchanged.
 - **Rendering** — header `Project status · N` in bold accent, width-matched `─`
   divider in the border color, one blank line, then filtered rows in board
   order as glyph-marked project blocks (`✗` error, `!` warning, `✓` success,

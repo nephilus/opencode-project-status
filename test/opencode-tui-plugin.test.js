@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
   COMMAND_ID,
+  COMPOSE_COMMAND_ID,
+  COMPOSE_GROUP,
+  COMPOSE_KEYBIND,
+  COMPOSE_TITLE,
   KEYBIND,
   PANEL_NAME,
   PLUGIN_ID,
@@ -13,7 +17,7 @@ import {
 } from "../opencode/tui/plugin.js";
 import { fallbackRuntime } from "../opencode/tui/runtime.js";
 import { contentWidth } from "../opencode/tui/status.js";
-import { writeBoard } from "../src/board.js";
+import { readBoard, writeBoard } from "../src/board.js";
 
 const TEST_THEME = {
   hue: {
@@ -60,6 +64,30 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
   const slots = [];
   const layers = [];
   const toasts = [];
+  const promptCalls = [];
+  const selectCalls = [];
+  const generateCalls = [];
+  const promptAnswers = Array.isArray(options.promptAnswers)
+    ? [...options.promptAnswers]
+    : [];
+  const selectAnswers = Array.isArray(options.selectAnswers)
+    ? [...options.selectAnswers]
+    : [];
+  const dialog = {
+    async prompt(args) {
+      promptCalls.push(args);
+      const next = promptAnswers.shift();
+      return typeof next === "function" ? next(args) : next;
+    },
+    clear() {},
+  };
+  if (options.select !== false) {
+    dialog.select = async (args) => {
+      selectCalls.push(args);
+      const next = selectAnswers.shift();
+      return typeof next === "function" ? next(args) : next;
+    };
+  }
   const ctx = {
     options: {},
     theme: Object.prototype.hasOwnProperty.call(options, "theme") ? options.theme : TEST_THEME,
@@ -99,6 +127,16 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
           toasts.push(options);
         },
       },
+      dialog,
+    },
+    client: {
+      session: {
+        async generate(args) {
+          generateCalls.push(args);
+          if (options.generateError) throw options.generateError;
+          return options.generateResult ?? { text: "ok" };
+        },
+      },
     },
     keymap: {
       layer(factory) {
@@ -111,6 +149,9 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
     slots,
     layers,
     toasts,
+    promptCalls,
+    selectCalls,
+    generateCalls,
     route,
     setRoute,
     panel,
@@ -175,6 +216,11 @@ function appSlot(host) {
   return host.slots.find((claim) => claim.append === "app");
 }
 
+function composeCommand(host) {
+  const layer = host.layers[0]();
+  return layer.commands.find((item) => item.id === COMPOSE_COMMAND_ID);
+}
+
 function renderPanel(host, panelInput) {
   return panelSlot(host).render(panelInput);
 }
@@ -228,12 +274,25 @@ test("TUI plugin registers real session.panel/app slots and keymap toggle, auto-
     assert.equal(host.layers.length, 1);
     const layer = host.layers[0]();
     assert.equal(layer.mode, "global");
-    assert.equal(layer.commands.length, 1);
-    const command = layer.commands[0];
-    assert.equal(command.id, COMMAND_ID);
+    assert.equal(layer.commands.length, 2);
+    const command = layer.commands.find((item) => item.id === COMMAND_ID);
+    assert.ok(command);
+    assert.equal(command.title, "Toggle project status panel");
+    assert.equal(command.group, "Project");
     assert.equal(command.bind, KEYBIND);
     assert.equal(command.palette, true);
     assert.equal(typeof command.run, "function");
+
+    const compose = layer.commands.find((item) => item.id === COMPOSE_COMMAND_ID);
+    assert.ok(compose);
+    assert.equal(compose.title, COMPOSE_TITLE);
+    assert.equal(compose.title, "Compose from project status");
+    assert.equal(compose.group, COMPOSE_GROUP);
+    assert.equal(compose.group, "Project");
+    assert.equal(compose.bind, COMPOSE_KEYBIND);
+    assert.notEqual(compose.bind, KEYBIND);
+    assert.equal(compose.palette, true);
+    assert.equal(typeof compose.run, "function");
 
     appSlot(host).render({});
     assert.equal(host.panel(), undefined);
@@ -677,6 +736,256 @@ test("TUI panel falls back to readable unstyled host defaults when theme tokens 
       assert.ok(boldNodes.some((node) => node.props.children === "Project status · 2"));
       assert.ok(boldNodes.some((node) => node.props.children === "Portstamp:"));
     }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose selects a row, prompts in its own dialog, sends row context plus input, and records metadata.lastDispatch", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      {
+        id: 1,
+        subject: "alpha: waiting",
+        status: "pending",
+        description: "alpha detail",
+        owner: "owner-a",
+        metadata: { source: "fixture", keep: "yes" },
+      },
+      {
+        id: 2,
+        subject: "beta: active work",
+        status: "active",
+        description: "beta detail",
+      },
+      { id: 3, subject: "gamma: archived", status: "archived" },
+    ]);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost(
+      { type: "session", sessionID: "ses-compose" },
+      { selectAnswers: ["2"], promptAnswers: ["finish the beta port"] },
+    );
+    await plugin.setup(host.ctx);
+
+    const result = await composeCommand(host).run();
+    assert.equal(result.ok, true);
+    assert.equal(host.selectCalls.length, 1);
+    const select = host.selectCalls[0];
+    assert.equal(select.title, "Project status: compose");
+    assert.deepEqual(select.options.map((option) => option.value), ["1", "2"]);
+    assert.match(select.options[1].label, /#2 beta: active work/);
+    assert.equal(host.promptCalls.length, 1);
+    assert.equal(host.promptCalls[0].title, "beta: active work");
+    assert.equal(
+      host.promptCalls[0].placeholder,
+      "What do you want to do with this project?",
+    );
+    assert.equal(host.generateCalls.length, 1);
+    assert.equal(host.generateCalls[0].sessionID, "ses-compose");
+    assert.equal(
+      host.generateCalls[0].prompt,
+      "beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port",
+    );
+
+    const board = readBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const row = board.rows.find((item) => item.id === 2);
+    assert.equal(row.subject, "beta: active work");
+    assert.equal(row.status, "active");
+    assert.equal(row.description, "beta detail");
+    assert.equal(row.metadata.lastDispatch.sessionID, "ses-compose");
+    assert.ok(!Number.isNaN(Date.parse(row.metadata.lastDispatch.at)));
+    const untouched = board.rows.find((item) => item.id === 1);
+    assert.equal(untouched.subject, "alpha: waiting");
+    assert.equal(untouched.description, "alpha detail");
+    assert.equal(untouched.owner, "owner-a");
+    assert.deepEqual(untouched.metadata, { source: "fixture", keep: "yes" });
+    assert.equal(board.rows.length, 3);
+    assert.equal(host.toasts.at(-1).variant, "success");
+    assert.match(host.toasts.at(-1).message, /#2/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose accepts a row id or subject prefix argument without opening the select dialog", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: waiting", status: "pending", description: "alpha detail" },
+      { id: 2, subject: "beta: pending follow-up", status: "pending", description: "beta detail" },
+    ]);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost(
+      { type: "session", sessionID: "ses-arg" },
+      { promptAnswers: ["do alpha", "do beta"] },
+    );
+    await plugin.setup(host.ctx);
+    const compose = composeCommand(host);
+
+    const first = await compose.run("#1");
+    assert.equal(first.ok, true);
+    assert.equal(first.rowId, 1);
+    assert.equal(host.selectCalls.length, 0);
+    assert.equal(host.generateCalls[0].sessionID, "ses-arg");
+    assert.equal(
+      host.generateCalls[0].prompt,
+      "alpha: waiting\nStatus: pending\nalpha detail\n\ndo alpha",
+    );
+
+    const second = await compose.run("beta:");
+    assert.equal(second.ok, true);
+    assert.equal(second.rowId, 2);
+    assert.equal(host.selectCalls.length, 0);
+    assert.equal(
+      host.generateCalls[1].prompt,
+      "beta: pending follow-up\nStatus: pending\nbeta detail\n\ndo beta",
+    );
+
+    const missing = await compose.run("no-such-row");
+    assert.equal(missing.ok, false);
+    assert.equal(missing.reason, "row-not-found");
+    assert.equal(host.generateCalls.length, 2);
+    assert.equal(host.toasts.at(-1).variant, "warning");
+    assert.match(host.toasts.at(-1).message, /no-such-row/);
+
+    const board = readBoard(env.OMP_PROJECT_STATUS_BOARD);
+    assert.equal(board.rows.find((item) => item.id === 1).metadata.lastDispatch.sessionID, "ses-arg");
+    assert.equal(board.rows.find((item) => item.id === 2).metadata.lastDispatch.sessionID, "ses-arg");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose falls back to a validated row-id prompt when dialog.select is unavailable", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: waiting", status: "pending", description: "alpha detail" },
+      { id: 2, subject: "beta: pending follow-up", status: "pending", description: "beta detail" },
+    ]);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost(
+      { type: "session", sessionID: "ses-fallback-prompt" },
+      { select: false, promptAnswers: ["2", "typed input"] },
+    );
+    await plugin.setup(host.ctx);
+
+    const result = await composeCommand(host).run();
+    assert.equal(result.ok, true);
+    assert.equal(result.rowId, 2);
+    assert.equal(host.selectCalls.length, 0);
+    assert.equal(host.promptCalls.length, 2);
+    assert.equal(host.promptCalls[0].title, "Project row id");
+    assert.match(host.promptCalls[0].placeholder, /#2 beta: pending follow-up/);
+    assert.equal(host.promptCalls[1].title, "beta: pending follow-up");
+    assert.equal(host.generateCalls.length, 1);
+    assert.match(host.generateCalls[0].prompt, /beta detail\n\ntyped input$/);
+
+    const badHost = fakeTuiHost(
+      { type: "session", sessionID: "ses-fallback-bad" },
+      { select: false, promptAnswers: ["not-a-row"] },
+    );
+    await plugin.setup(badHost.ctx);
+    const bad = await composeCommand(badHost).run();
+    assert.equal(bad.ok, false);
+    assert.equal(bad.reason, "row-not-found");
+    assert.equal(badHost.promptCalls.length, 1);
+    assert.equal(badHost.generateCalls.length, 0);
+    assert.equal(badHost.toasts.at(-1).variant, "warning");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose cancel or empty input toasts info and never sends", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: waiting", status: "pending", description: "alpha detail" },
+    ]);
+    const before = readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8");
+    for (const answer of [undefined, "   "]) {
+      const plugin = createTuiPlugin({ env, watch: false });
+      const host = fakeTuiHost(
+        { type: "session", sessionID: "ses-cancel" },
+        { selectAnswers: ["1"], promptAnswers: [answer] },
+      );
+      await plugin.setup(host.ctx);
+      const result = await composeCommand(host).run();
+      assert.equal(result.ok, false);
+      assert.equal(host.generateCalls.length, 0);
+      assert.equal(host.toasts.at(-1).variant, "info");
+      assert.equal(readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8"), before);
+    }
+
+    const selectCancelPlugin = createTuiPlugin({ env, watch: false });
+    const selectCancelHost = fakeTuiHost(
+      { type: "session", sessionID: "ses-cancel-select" },
+      { selectAnswers: [undefined] },
+    );
+    await selectCancelPlugin.setup(selectCancelHost.ctx);
+    const cancelled = await composeCommand(selectCancelHost).run();
+    assert.equal(cancelled.ok, false);
+    assert.equal(cancelled.reason, "cancelled");
+    assert.equal(selectCancelHost.promptCalls.length, 0);
+    assert.equal(selectCancelHost.generateCalls.length, 0);
+    assert.equal(selectCancelHost.toasts.at(-1).variant, "info");
+    assert.equal(readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8"), before);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose on a non-session route toasts a warning and never sends", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: waiting", status: "pending" },
+    ]);
+    const before = readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8");
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost({ type: "home" });
+    await plugin.setup(host.ctx);
+    const result = await composeCommand(host).run("1");
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "no-session");
+    assert.equal(host.selectCalls.length, 0);
+    assert.equal(host.promptCalls.length, 0);
+    assert.equal(host.generateCalls.length, 0);
+    assert.equal(host.toasts.at(-1).variant, "warning");
+    assert.match(host.toasts.at(-1).message, /Open a session/);
+    assert.equal(readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8"), before);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose generate error toasts the error and leaves the board unchanged", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: waiting", status: "pending", description: "alpha detail" },
+    ]);
+    const before = readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8");
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost(
+      { type: "session", sessionID: "ses-error" },
+      {
+        selectAnswers: ["1"],
+        promptAnswers: ["will fail"],
+        generateError: new Error("provider unavailable"),
+      },
+    );
+    await plugin.setup(host.ctx);
+    const result = await composeCommand(host).run();
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "generate-error");
+    assert.equal(host.generateCalls.length, 1);
+    assert.equal(host.generateCalls[0].sessionID, "ses-error");
+    assert.equal(host.toasts.at(-1).variant, "error");
+    assert.match(host.toasts.at(-1).message, /provider unavailable/);
+    assert.equal(readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8"), before);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
