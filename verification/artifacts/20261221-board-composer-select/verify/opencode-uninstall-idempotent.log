@@ -1,0 +1,4 @@
+absent /tmp/verify-opencode-project-status-20261221-board-composer-select/opencode/config/opencode/lib/omp-project-status/board.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-select/opencode/config/opencode/lib/omp-project-status/board-actions.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-select/opencode/config/opencode/plugins/omp-project-status.js
+config_dir=/tmp/verify-opencode-project-status-20261221-board-composer-select/opencode/config/opencode
