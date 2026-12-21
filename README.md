@@ -149,7 +149,9 @@ Behavior:
 
 - **Sidebar content and auto-show** — registers the `sidebar.content`
   contribution, so the project board is part of the host's default right
-  sidebar (width 42) rather than a custom `session.panel`. The host's own
+  sidebar rather than a custom `session.panel`; the fallback width is the safe
+  live narrow default 28 when the host omits `width` (a supplied `width` is
+  trusted as the full sidebar width). The host's own
   `<leader>b` (`session.sidebar.toggle`) now hides and restores the sidebar with
   the project board inside it; hiding the sidebar and showing it again brings
   the board back. An `app` slot effect resets the plugin's collapsed state on
@@ -234,11 +236,22 @@ Behavior:
   rows; one blank line separates category groups. Rows with status
   `deleted`/`archived` (or metadata flags) and operations rows (`metadata.kind
   === "operations"`, `Reminders`, `Chief runtime`) are omitted from display and
-  count. Every emitted line fits within the sidebar content width (`width - 2`,
-  default 42 columns, 4-column floor for very narrow panes): the header
-  truncates with `…`, the divider matches the content width, category headings
-  and rows wrap at word boundaries or split unbreakable tokens/paths into
-  width-sized chunks, and width changes re-wrap reactively. Missing/empty/
+  count. Every emitted line fits within the sidebar usable width
+  (`contentWidth(width) = max(4, floor(width) - 2)`, subtracting the plugin
+  box's one-column left/right padding once; fallback width 28 for the narrow
+  live pane, 26 usable columns). Emitted `text` nodes use `wrapMode: "none"` so
+  the host cannot re-wrap them, and the divider is exactly the usable width
+  (`Math.max(1, usableWidth)`, never longer). At width >= 36 all content wraps
+  at word boundaries as before; below 36 overflow becomes readable with
+  ellipsis instead of double-wrapping: detail caps at 2 wrapped lines for width
+  >= 24 and 1 line narrower, long names cap at 2 wrapped lines, short `#N name`
+  labels stay intact, and the last kept line ends in `…` at the last `;`, `,`,
+  or space boundary before it (full subject/name/detail stay on the block and
+  abbreviated lines/blocks carry `truncated: true`). Category headings stay
+  bold and wrap by words, the header truncates with `…`, one blank line stays
+  between category groups at every width, width changes re-wrap reactively,
+  and typography stays plain item lines with bold only on the header and
+  headings. Missing/empty/
   deleted-only boards show `No active rows.`; malformed boards show `Project
   status unavailable` and a safe detail line without throwing. All colors come
   from `context.theme` semantic tokens; missing/partial themes omit colors and

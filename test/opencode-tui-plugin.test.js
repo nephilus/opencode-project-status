@@ -25,7 +25,7 @@ import {
   parseCompletion,
 } from "../opencode/tui/suggest.js";
 import { fallbackRuntime } from "../opencode/tui/runtime.js";
-import { contentWidth } from "../opencode/tui/status.js";
+import { DEFAULT_PANEL_WIDTH, contentWidth } from "../opencode/tui/status.js";
 import { readBoard, writeBoard } from "../src/board.js";
 
 // Minimal reactive tracking shared by the fake runtime and fake host layers.
@@ -778,6 +778,8 @@ test("TUI plugin registers sidebar.content/app slots and keymap toggle, auto-sho
     };
     const autoShown = collectText(renderSidebar(host, sidebarInput));
     assert.equal(autoShown[0], "Project status · 1");
+    assert.equal(autoShown[1], "─".repeat(contentWidth(DEFAULT_PANEL_WIDTH)));
+    assert.equal(contentWidth(DEFAULT_PANEL_WIDTH), 26);
     assert.ok(autoShown.includes("Dev Tooling"));
     assert.ok(autoShown.includes("! #1 alpha"));
     assert.ok(autoShown.includes("  pending"));
@@ -863,7 +865,7 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
     assert.ok(!wide.some((line, index) => line === "" && wide[index + 1] === ""));
     assert.ok(!wide.some((line) => /Reminders|deleted|archived/.test(line)));
 
-    // Width changes are read reactively and re-wrap rows without truncating them.
+    // Width changes are read reactively; narrow panes re-wrap and cap with ellipsis.
     host.setWidth(12);
     const narrow = collectText(root);
     assert.deepEqual(narrow, [
@@ -875,9 +877,7 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
       "! #1 alpha",
       "  pending",
       "● #2 gamma",
-      "  active",
-      "  continue",
-      "  d",
+      "  active …",
       "✗ #3",
       "  epsilon",
       "  blocked",
@@ -894,10 +894,10 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
         const end = rowStarts[position + 1]?.index ?? narrowBody.length;
         return stripRowPrefix(narrowBody.slice(index, end)).replace(/\s+/g, "");
       }),
-      ["#1alphapending", "#2gammaactivecontinued", "#3epsilonblocked"],
+      ["#1alphapending", "#2gammaactive…", "#3epsilonblocked"],
     );
     assert.ok(!narrowBody.includes(""));
-    assert.ok(narrowBody.every((line) => !line.endsWith("…")));
+    assert.ok(narrowBody.includes("  active …"));
     const narrowHeadings = new Set(["Dev", "Tooling"]);
     assert.ok(
       narrowBody.every(
@@ -1014,7 +1014,6 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
       assert.equal(lines[2], "");
       assert.notEqual(lines.at(-1), "");
       assert.ok(!lines.some((line, index) => line === "" && lines[index + 1] === ""));
-      assert.ok(!lines.slice(3).some((line) => line.endsWith("…")));
       const body = lines.slice(3);
       const rowBlocks = [];
       for (const line of body) {
@@ -1022,10 +1021,22 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
         else if (line.startsWith("  ") && rowBlocks.length > 0) rowBlocks.at(-1).push(line);
       }
       assert.equal(rowBlocks.length, 3, `expected three project rows at width ${width}`);
-      assert.deepEqual(
-        rowBlocks.map((block) => stripRowPrefix(block).replace(/\s+/g, "")),
-        subjects.map((subject, index) => subjectContent(subject, index + 1)),
-      );
+      if (width >= 36) {
+        assert.ok(!lines.slice(3).some((line) => line.endsWith("…")));
+        assert.deepEqual(
+          rowBlocks.map((block) => stripRowPrefix(block).replace(/\s+/g, "")),
+          subjects.map((subject, index) => subjectContent(subject, index + 1)),
+        );
+      } else {
+        assert.ok(lines.slice(3).some((line) => line.endsWith("…")));
+        assert.ok(
+          rowBlocks.every((block) => block.length >= 2 && block.at(-1).endsWith("…")),
+          `expected truncated rows with ellipsis at width ${width}`,
+        );
+        assert.ok(
+          rowBlocks.every((block) => /^[✓!✗●○] #\d/.test(block[0])),
+        );
+      }
       assert.equal(
         body.filter((line) => line === "").length,
         1,
@@ -1046,10 +1057,17 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
     }
     const narrowFirstRow = narrowBody.slice(firstStart, firstEnd);
     assert.ok(narrowFirstRow.length > 2, "long subject did not wrap at narrow width");
-    assert.equal(
-      stripRowPrefix(narrowFirstRow).replace(/\s+/g, ""),
-      subjectContent(subjects[0], 1),
-    );
+    assert.deepEqual(narrowFirstRow, ["✓ #1", "  Portsta…", "  idle; …"]);
+    assert.ok(narrowFirstRow.at(-1).endsWith("…"));
+
+    // Live sidebar pane width (28 -> 26 usable) renders clean truncated rows.
+    host.setWidth(28);
+    const live = collectText(root);
+    assert.equal(live[1], "─".repeat(contentWidth(28)));
+    assert.ok(live.every((line) => Array.from(line).length <= contentWidth(28)));
+    assert.ok(live.includes("✓ #1 Portstamp"));
+    assert.ok(live.slice(3).some((line) => line.endsWith("…")));
+    assert.ok(live.every((line) => !line.includes("\n") && !line.includes("\t")));
 
     host.setWidth(80);
     const extraWide = collectText(root);
@@ -1187,6 +1205,13 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
     assert.equal(root.props.paddingRight, 1);
 
     const texts = collectNodes(root).filter((node) => node.type === "text");
+    for (const textNode of texts) {
+      assert.equal(
+        textNode.props.wrapMode,
+        "none",
+        "emitted sidebar text lines must disable host re-wrapping",
+      );
+    }
     assert.equal(texts[0].props.fg, TEST_THEME.hue.accent[200]);
     assert.equal(texts[0].props.children.type, "b");
     assert.equal(texts[0].props.children.props.children, "Project status · 7");

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Renders the sidebar board model at narrow (30) and default (42) widths from a
-// synthetic fixture. Used by verify.sh to capture visual proof of wrapping,
-// sequential display numbering, and category ordering without touching live
-// board state.
+// Renders the sidebar board model at live narrow pane widths (28 -> 26 usable,
+// 34 -> 32 usable) from a synthetic fixture, showing the legacy fixed-width
+// output re-wrapped by the host (before) against the current truncating model
+// output (after). Used by verify.sh to capture visual proof without touching
+// live board state or private data.
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const root = join(scriptDir, "..", "..", "..", "..");
@@ -13,6 +13,7 @@ const statusModule = await import(
   pathToFileURL(join(root, "opencode", "tui", "status.js")).href
 );
 const { buildPanelModel, statusLines, contentWidth } = statusModule;
+const LEGACY_PANEL_WIDTH = 42;
 
 const snapshot = {
   kind: "rows",
@@ -22,41 +23,98 @@ const snapshot = {
       subject: "Portstamp: idle; main 34c42bc; PR #16 merged; verifier PASS; CI green",
       status: "active",
     },
+    {
+      id: 9,
+      subject:
+        "Goalie: CVE bump PR merged; main 7749039; PR CI green; main trusted-image red on musl base CVE only",
+      status: "active",
+    },
     { id: 6, subject: "Dctlab: blockers parked", status: "pending" },
     { id: 3, subject: "pstack-setup: awaits approval", status: "pending" },
     { id: 7, subject: "Injection Sentinel: PASS/merged/green", status: "active" },
     {
-      id: 9,
+      id: 10,
       subject:
-        "verify-tui: active row with a longer subject that wraps cleanly across lines and keeps verification/artifacts/20261222-sidebar-format/visual-proof/index.md intact",
+        "verify-tui: active row with a longer subject that wraps cleanly across lines and keeps verification/artifacts/20261222-sidebar-overflow/visual-proof/index.md intact",
       status: "active",
     },
-    { id: 10, subject: "verify-tui: blocked row", status: "blocked" },
-    { id: 11, subject: "plain: subject", status: "watched" },
+    { id: 11, subject: "verify-tui: blocked row", status: "blocked" },
+    { id: 12, subject: "plain: subject", status: "watching" },
   ],
 };
 
+// Legacy installed plugin ignored the host pane width and emitted the fixed
+// 42-column model (40-column divider). The host then re-wrapped every text
+// node at the real usable width, producing stray continuation lines.
+function legacyModelLines() {
+  const model = buildPanelModel(snapshot, LEGACY_PANEL_WIDTH);
+  return [model.header, model.divider, "", ...statusLines(snapshot, LEGACY_PANEL_WIDTH)];
+}
+
+function hostRewrap(lines, usableWidth) {
+  const width = Math.max(1, usableWidth);
+  const out = [];
+  for (const line of lines) {
+    const characters = Array.from(line);
+    if (characters.length === 0) {
+      out.push("");
+      continue;
+    }
+    for (let index = 0; index < characters.length; index += width) {
+      out.push(characters.slice(index, index + width).join(""));
+    }
+  }
+  return out;
+}
+
 const lines = [
-  "opencode-project-status sidebar board render (synthetic fixture)",
+  "opencode-project-status sidebar board overflow proof (synthetic fixture)",
   "source: opencode/tui/status.js buildPanelModel + statusLines",
-  "display numbers are sequential in sorted category order; board ids stay on blocks for compose",
-  "fixture board ids: 1,6,3,7,9,10,11",
+  "live pane widths: 28 (usable 26) and 34 (usable 32); board ids in fixture: 1,9,6,3,7,10,11,12",
+  "BEFORE = legacy fixed-width 42-column model re-wrapped by the host text nodes (double wrap, stray lines, split divider)",
+  "AFTER = current model hard-wrapped to the host usable width with clause-boundary ellipsis on abbreviated detail/name lines",
   "",
 ];
 
-for (const width of [30, 42]) {
+const legacyLines = legacyModelLines();
+for (const width of [28, 34]) {
+  const maxWidth = contentWidth(width);
+  const before = hostRewrap(legacyLines, maxWidth);
+  const extraLines = before.length - legacyLines.length;
+  lines.push(`=== width ${width} (usableWidth=${maxWidth}) BEFORE legacy host re-wrap ===`);
+  lines.push(...before);
+  lines.push(`before_reflow_extra_lines=${extraLines}`);
+  lines.push("");
+
   const model = buildPanelModel(snapshot, width);
   const body = statusLines(snapshot, width);
-  const maxWidth = contentWidth(width);
   const rendered = [model.header, model.divider, "", ...body];
   const longest = Math.max(...rendered.map((line) => Array.from(line).length));
   if (longest > maxWidth) {
     throw new Error(`rendered line ${longest} exceeds contentWidth(${width})=${maxWidth}`);
   }
-  lines.push(`=== width ${width} (contentWidth=${maxWidth}) ===`);
+  const truncatedBlocks = model.groups
+    .flatMap((group) => group.blocks)
+    .filter((block) => block.truncated).length;
+  const dividerLength = Array.from(model.divider).length;
+  if (dividerLength !== maxWidth) {
+    throw new Error(`divider length ${dividerLength} != usableWidth ${maxWidth}`);
+  }
+  lines.push(`=== width ${width} (usableWidth=${maxWidth}) AFTER current model ===`);
   lines.push(...rendered);
-  lines.push(`max_line_length=${longest} max_allowed=${maxWidth}`);
-  lines.push(`blocks=${model.groups.map((group) => `${group.title}:${group.blocks.map((block) => `${block.displayLabel}(id=${block.id})`).join(",")}`).join(" | ")}`);
+  lines.push(
+    `max_line_length=${longest} max_allowed=${maxWidth} truncated_blocks=${truncatedBlocks} divider_length=${dividerLength}`,
+  );
+  lines.push(
+    `blocks=${model.groups
+      .map(
+        (group) =>
+          `${group.title}:${group.blocks
+            .map((block) => `${block.displayLabel}(id=${block.id}${block.truncated ? ",truncated" : ""})`)
+            .join(",")}`,
+      )
+      .join(" | ")}`,
+  );
   lines.push("");
 }
 

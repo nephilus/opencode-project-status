@@ -1,0 +1,152 @@
+opencode-project-status sidebar board overflow proof (synthetic fixture)
+source: opencode/tui/status.js buildPanelModel + statusLines
+live pane widths: 28 (usable 26) and 34 (usable 32); board ids in fixture: 1,9,6,3,7,10,11,12
+BEFORE = legacy fixed-width 42-column model re-wrapped by the host text nodes (double wrap, stray lines, split divider)
+AFTER = current model hard-wrapped to the host usable width with clause-boundary ellipsis on abbreviated detail/name lines
+
+=== width 28 (usableWidth=26) BEFORE legacy host re-wrap ===
+Project status · 8
+──────────────────────────
+──────────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #
+16 merged;
+  verifier PASS; CI green
+✗ #2 Goalie
+  CVE bump PR merged; main
+ 7749039; PR
+  CI green; main trusted-i
+mage red on
+  musl base CVE only
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer
+ subject that
+  wraps cleanly across lin
+es and keeps
+  verification/artifacts/2
+0261222-sideba
+  r-overflow/visual-proof/
+index.md
+  intact
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+before_reflow_extra_lines=8
+
+=== width 28 (usableWidth=26) AFTER current model ===
+Project status · 8
+──────────────────────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR
+  #16 merged; verifier …
+✗ #2 Goalie
+  CVE bump PR merged; main
+  7749039; PR CI green; …
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer
+  subject that wraps …
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+max_line_length=26 max_allowed=26 truncated_blocks=3 divider_length=26
+blocks=Apps:#1(id=1,truncated),#2(id=9,truncated) | Homelab:#3(id=6) | Dev Tooling:#4(id=3),#5(id=7),#6(id=10,truncated),#7(id=11),#8(id=12)
+
+=== width 34 (usableWidth=32) BEFORE legacy host re-wrap ===
+Project status · 8
+────────────────────────────────
+────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #16 mer
+ged;
+  verifier PASS; CI green
+✗ #2 Goalie
+  CVE bump PR merged; main 77490
+39; PR
+  CI green; main trusted-image r
+ed on
+  musl base CVE only
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer subje
+ct that
+  wraps cleanly across lines and
+ keeps
+  verification/artifacts/2026122
+2-sideba
+  r-overflow/visual-proof/index.
+md
+  intact
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+before_reflow_extra_lines=8
+
+=== width 34 (usableWidth=32) AFTER current model ===
+Project status · 8
+────────────────────────────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #16
+  merged; verifier PASS; CI …
+✗ #2 Goalie
+  CVE bump PR merged; main
+  7749039; PR CI green; main …
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer
+  subject that wraps cleanly …
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+max_line_length=32 max_allowed=32 truncated_blocks=3 divider_length=32
+blocks=Apps:#1(id=1,truncated),#2(id=9,truncated) | Homelab:#3(id=6) | Dev Tooling:#4(id=3),#5(id=7),#6(id=10,truncated),#7(id=11),#8(id=12)
+

@@ -684,65 +684,30 @@ function checkOpencodeTui() {
     "",
     "Apps",
     "✓ #1",
-    "  Portstam",
-    "  p",
-    "  idle;",
-    "  main",
-    "  34c42bc;",
-    "  PR #16",
-    "  merged;",
-    "  verifier",
-    "  PASS; CI",
-    "  green",
+    "  Portsta…",
+    "  idle; …",
     "",
     "Homelab",
     "! #2",
     "  Dctlab",
-    "  blockers",
-    "  parked",
+    "  blocker…",
     "",
     "Dev",
     "Tooling",
     "! #3",
-    "  pstack-s",
-    "  etup",
-    "  awaits",
-    "  approval",
+    "  pstack-…",
+    "  awaits …",
     "✓ #4",
-    "  Injectio",
-    "  n",
-    "  Sentinel",
-    "  PASS/mer",
-    "  ged/gree",
-    "  n",
+    "  Injecti…",
+    "  PASS/me…",
     "● #5",
-    "  verify-t",
-    "  ui",
-    "  active",
-    "  row with",
-    "  a longer",
-    "  subject",
-    "  that",
-    "  wraps",
-    "  cleanly",
-    "  across",
-    "  lines",
+    "  verify-…",
+    "  active …",
     "✗ #6",
-    "  verify-t",
-    "  ui",
-    "  blocked",
-    "  row",
+    "  verify-…",
+    "  blocked…",
     "○ #7 plain",
     "  subject",
-  ];
-  const narrowRows = [
-    { id: 1, subject: "Portstamp: idle; main 34c42bc; PR #16 merged; verifier PASS; CI green" },
-    { id: 6, subject: "Dctlab: blockers parked" },
-    { id: 3, subject: "pstack-setup: awaits approval" },
-    { id: 7, subject: "Injection Sentinel: PASS/merged/green" },
-    { id: 9, subject: "verify-tui: active row with a longer subject that wraps cleanly across lines" },
-    { id: 10, subject: "verify-tui: blocked row" },
-    { id: 11, subject: "plain: subject" },
   ];
   const narrowRowBlocks = [];
   if (Array.isArray(narrowText)) {
@@ -761,24 +726,24 @@ function checkOpencodeTui() {
       cleanLines(narrowText) &&
       cleanSpacing(narrowText) &&
       rowMarkersClean(narrowText) &&
-      narrowText.slice(3).every((line) => !line.endsWith("…")) &&
+      narrowText.slice(3).some((line) => line.endsWith("…")) &&
       narrowText.slice(3).filter((line) => line === "").length === 2 &&
-      narrowRowBlocks.length === narrowRows.length &&
+      narrowRowBlocks.length === 7 &&
       narrowRowBlocks.every(
         (block, index) =>
           block.length > 0 &&
-          block.map((line) => line.slice(2)).join(" ").replace(/\s+/g, "") ===
-            `#${index + 1}${narrowRows[index].subject
-              .replace(/:/g, "")
-              .replace(/\s+/g, "")}`,
+          new RegExp(`^[✓!✗●○] #${index + 1}( |$)`).test(block[0]),
       ) &&
+      narrowRowBlocks.slice(0, -1).every((block) => block.at(-1).endsWith("…")) &&
+      JSON.stringify(narrowRowBlocks.at(-1)) ===
+        JSON.stringify(["○ #7 plain", "  subject"]) &&
       /^NARROW_RENDER_BEGIN width=12$/m.test(driveLog) &&
       /^NARROW_RENDER_END$/m.test(driveLog) &&
       narrowMatch &&
       Number(narrowMatch[1]) <= 10 &&
       /^REWIDEN_MATCH=true$/m.test(driveLog) &&
       JSON.stringify(driveJson("NO_SESSION_TEXT_JSON")) === "[]",
-    "narrow width re-wrapped every sequentially renumbered row and category heading within content width with hanging indent and no truncation/content loss, widened back reactively, and no session id rendered nothing",
+    "narrow width capped overflowing rows with ellipsis within content width while keeping short rows intact, hanging indents, sequentially renumbered rows, clean spacing, reactive re-widen, and no render without a session id",
   );
   check(
     "opencode-tui.panel.empty.malformed",
@@ -1167,18 +1132,30 @@ function checkVisual() {
     existsSync(sidebarPngPath) && sidebarPng.size > 5000 && sidebarPng.magic === "89504e470d0a1a0a",
     `sidebar png size ${sidebarPng.size}, magic ${sidebarPng.magic}`,
   );
-  const renderMaxima = [...sidebarRender.matchAll(/max_line_length=(\d+) max_allowed=(\d+)/g)].map(
-    (match) => [Number(match[1]), Number(match[2])],
+  const renderMaxima = [
+    ...sidebarRender.matchAll(
+      /max_line_length=(\d+) max_allowed=(\d+) truncated_blocks=(\d+) divider_length=(\d+)/g,
+    ),
+  ].map((match) => [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])]);
+  const reflowExtra = [...sidebarRender.matchAll(/^before_reflow_extra_lines=(\d+)$/gm)].map(
+    (match) => Number(match[1]),
   );
   check(
     "visual.sidebar.content",
-    /=== width 30 \(contentWidth=28\) ===/.test(sidebarRender) &&
-      /=== width 42 \(contentWidth=40\) ===/.test(sidebarRender) &&
+    /=== width 28 \(usableWidth=26\) BEFORE legacy host re-wrap ===/.test(sidebarRender) &&
+      /=== width 28 \(usableWidth=26\) AFTER current model ===/.test(sidebarRender) &&
+      /=== width 34 \(usableWidth=32\) BEFORE legacy host re-wrap ===/.test(sidebarRender) &&
+      /=== width 34 \(usableWidth=32\) AFTER current model ===/.test(sidebarRender) &&
       renderMaxima.length === 2 &&
-      renderMaxima.every(([length, allowed]) => length <= allowed) &&
-      renderMaxima[0][1] === 28 &&
-      renderMaxima[1][1] === 40,
-    "sidebar board render covers widths 30 and 42 within content width",
+      renderMaxima.every(
+        ([length, allowed, truncated, divider]) =>
+          length <= allowed && truncated > 0 && divider === allowed,
+      ) &&
+      renderMaxima[0][1] === 26 &&
+      renderMaxima[1][1] === 32 &&
+      reflowExtra.length === 2 &&
+      reflowExtra.every((count) => count > 0),
+    "sidebar board render covers live widths 28 (usable 26) and 34 (usable 32), shows legacy host re-wrap extra lines before, and clean truncated lines with exact divider after",
   );
   check("visual.index", existsSync(indexPath) && /capture command/i.test(readText(indexPath)) && readText(indexPath).includes("sidebar-board.png"), "visual-proof/index.md documents both captures");
 }

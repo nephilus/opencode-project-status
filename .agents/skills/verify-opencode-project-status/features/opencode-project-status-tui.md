@@ -47,18 +47,39 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   hanging indent (`  detail`); the first line carries only the glyph,
   `#<index>`, and the project name. There is no blank line between rows; one
   blank line separates category groups and one follows the header/divider (no
-  trailing spaces on any line). Tones are deterministic by priority error >
-  warning > success > active > neutral. Subject whitespace and embedded
-  newlines/tabs collapse to single spaces; name and detail word-wrap at word
-  boundaries to the sidebar content width (`contentWidth = max(4, width - 2)`
-  for the box's one-column left/right padding, default width 42) with two
-  columns reserved for glyph/indent, preserving every word with no `…`
-  truncation in rows. Only a single unbreakable token wider than the content
-  width is split into width-sized chunks; every emitted line in
+  trailing spaces on any line); `statusLines` has no leading blank before the
+  first category, and the one blank between groups is kept at every width,
+  including below 20 columns, to preserve readability. Tones are deterministic
+  by priority error > warning > success > active > neutral. Subject whitespace
+  and embedded newlines/tabs collapse to single spaces.
+
+  **Width and overflow policy.** `props.width` is the full sidebar width in
+  columns when the host supplies it; the plugin's own box adds one column of
+  padding on each side, so `contentWidth(width) = max(4, floor(width) - 2)` is
+  the usable text width and is never subtracted twice. The fake TUI host injects
+  `width` (42 by default); the real OpenCode host currently passes only
+  `{sessionID}` to `sidebar.content`, and the live pane screenshot showed about
+  27-28 visible columns, so the plugin's fallback `DEFAULT_PANEL_WIDTH` is the
+  safe narrow default 28 (26 usable columns). A host-provided `width` is trusted
+  and read reactively. Every emitted `text` node carries `wrapMode: "none"` so
+  the host cannot re-wrap our already-wrapped lines, and every model line in
   `buildPanelModel`/`statusLines` is guaranteed to be at most `contentWidth`
-  columns, including the glyph+space prefix (name/detail bodies wrap to
-  `maxWidth - 2`), wrapped headings, the truncating header, and the exact-width
-  divider. Width changes are read reactively and re-wrap. Missing, empty, and deleted-only boards render header count 0,
+  columns, including the glyph+space prefix (name/detail bodies use
+  `maxWidth - 2`), wrapped headings, the truncating header, and the divider,
+  which is exactly `contentWidth` characters (`Math.max(1, usableWidth)`, never
+  longer) so it can never wrap. At width >= 36 all content wraps at word
+  boundaries as before with no `…` truncation and no lost characters. Below 36,
+  overflowing text becomes readable instead of double-wrapped: detail lines cap
+  at 2 wrapped lines for width >= 24 and 1 line below 24; name lines keep short
+  `#N name` labels intact and cap at 2 wrapped lines for long names; the last
+  kept line gets a trailing `…` and, when trimming, breaks at the last `;`, `,`,
+  or space boundary before the ellipsis so tokens are not cut when a boundary
+  exists (only an unbreakable token wider than the line is split). Category
+  headings stay bold and wrap by words (`Dev Tooling` fits 11+); the header
+  truncates with `…`. Abbreviated lines carry `truncated: true` and the block
+  carries `truncated: true`, but the block keeps the full `subject`, `name`, and
+  `detail` for compose/actions, so only display text is abbreviated. Width
+  changes are read reactively and re-wrap. Missing, empty, and deleted-only boards render header count 0,
   divider, and `No active rows.`; malformed JSON/schema/rows render header count
   0, divider, `Project status unavailable` + `Board file is malformed.`;
   invalid config renders `Project status unavailable` + `Board config is
@@ -77,8 +98,8 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   router APIs.
 - `opencode-tui.slots` — setup appends the board to `sidebar.content` with the
   host-provided `{ sessionID }` input, so it renders inside the host's default
-  right sidebar (42 columns, `width` optionally honored) instead of claiming a
-  custom `session.panel`. The host `<leader>b` (`session.sidebar.toggle`) hides
+  right sidebar (default width 28 when the host omits `width`; a supplied
+  `width` is honored) instead of claiming a custom `session.panel`. The host `<leader>b` (`session.sidebar.toggle`) hides
   and shows the whole sidebar with the board inside it; showing it again
   restores the board. An `app` slot effect resets the plugin-owned collapsed
   signal on session routes so the board auto-shows on entering or changing
@@ -241,7 +262,8 @@ then:
    Apps/Homelab/Dev Tooling order, sequential `#<index> <name>` first lines,
    newline/tab collapse, word wrapping with no per-row blank spacer,
    narrow-width re-wrap of headings/names/details within content width with
-   hanging indent and content preservation, reactive width change back to wide,
+   hanging indent, clause-boundary `…` truncation and `truncated` flags below 36
+   columns while blocks keep full subjects, reactive width change back to wide,
    no trailing spaces, missing-theme fallback (same text and header/heading-only
    bold hierarchy, no hardcoded colors), no session id rendering nothing,
    missing/malformed boards, reactive
@@ -308,8 +330,12 @@ cleanup/idempotence.
   and has no plugin API to set sidebar visibility. Integrating as
   `sidebar.content` makes `<leader>b` hide and restore the board naturally.
 - The fake TUI host injects an optional reactive `width` into the
-  `sidebar.content` render input to exercise re-wrap; the real host passes only
-  `{sessionID}` and the board defaults to the host sidebar width 42. `runtime.js` uses the Node fallback only because
+  `sidebar.content` render input to exercise re-wrap; the real host binary
+  passes only `{sessionID}` to `sidebar.content`, not `width`, so the board
+  falls back to `DEFAULT_PANEL_WIDTH = 28` (26 usable columns) to fit the live
+  narrow pane. If a future host supplies `width`, it is the full sidebar width
+  (the plugin subtracts its own 1+1 box padding once via `contentWidth`).
+  `runtime.js` uses the Node fallback only because
   `solid-js`/`@opentui/solid` host modules are absent outside OpenCode.
   `suggest.js` dynamically imports the real `opentui:runtime-module:*`
   specifiers and stays off when they fail; Node tests/drive inject
