@@ -1,0 +1,21 @@
+{
+  "name": "opencode-project-status",
+  "version": "0.1.0",
+  "description": "OpenCode V2 project status board plugin, command, and TUI right-pane panel",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "opencode",
+    "src",
+    "examples",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "example": "node --input-type=module -e \"import { readBoard, formatBoard } from './src/board.js'; console.log(formatBoard(readBoard('examples/board.example.json'), { path: 'examples/board.example.json' }));\""
+  }
+}

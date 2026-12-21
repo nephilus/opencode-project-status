@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "chief": {
+    "sessionId": "01a29492-e8f0-71d3-b2b8-af8125800b26",
+    "harness": "pi",
+    "workspace": "~/Work/example",
+    "startedAt": "2026-12-21T09:00:00.000Z"
+  },
+  "ended": [
+    {
+      "sessionId": "ses_d694fc52cffesvImA5F7sV5KnX",
+      "harness": "opencode",
+      "role": "shadow-worker",
+      "endedAt": "2026-12-21T09:30:00.000Z"
+    },
+    {
+      "sessionId": "builder-session-0000000000000000001",
+      "harness": "omp",
+      "role": "builder",
+      "endedAt": "2026-12-21T09:31:00.000Z"
+    },
+    {
+      "sessionId": "verifier-session-000000000000000002",
+      "harness": "omp",
+      "role": "verifier",
+      "endedAt": "2026-12-21T09:32:00.000Z"
+    }
+  ],
+  "nextTask": {
+    "id": "task-next-1",
+    "title": "Follow-up board work",
+    "session": {
+      "sessionId": "ses_nexttask_0000000000000000001",
+      "sessionID": "ses_nexttask_alias_0000000000000002"
+    },
+    "session_id": "ses_nexttask_top_0000000000000000003"
+  },
+  "taskRecords": [
+    {
+      "id": "task-1",
+      "session_id": "ses_task_record_000000000000000004",
+      "agentSessionId": "ses_task_record_agent_0000000000005"
+    },
+    {
+      "id": "task-2",
+      "session": {
+        "sessionId": "ses_task_record_nested_000000000006"
+      }
+    }
+  ]
+}

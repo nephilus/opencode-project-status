@@ -1,0 +1,47 @@
+npm notice run opencode-project-status@0.1.0 test
+npm notice run node --test test/*.test.js
+✔ resolveBoardPath precedence: explicit, env, config, default (8.160344ms)
+✔ defaultBoardPath uses an existing MOSHI_STATE_DIR board for compatibility (4.622506ms)
+✔ readBoard missing file returns empty board; malformed boards are rejected (14.793398ms)
+✔ upsertRow creates, updates, preserves metadata, and deleteRow removes (4.200759ms)
+✔ writeBoard writes readable JSON atomically with 0600 file and 0700 new parent (14.046724ms)
+✔ atomicWriteFile replaces existing file and leaves no temp files (4.669958ms)
+✔ formatBoard and formatRow render readable status lines (1.334554ms)
+✔ installer copies plugin and shared helper into temp HOME, is idempotent, and installed plugin runs (290.154167ms)
+✔ uninstall removes only installed plugin/helper files and leaves omp, Pi, and unrelated files untouched (328.320692ms)
+✔ installer refuses without explicit target, refuses unsafe targets, and refuses to overwrite or remove foreign files (606.710066ms)
+✔ installer falls back to <target-home>/.config when XDG_CONFIG_HOME is unset (140.247716ms)
+✔ opencode plugin registers project_status tool and project-status command with matching schema (16.467993ms)
+✔ opencode tool lists missing board, upserts, updates while preserving owner/metadata/nextId, and deletes (29.703143ms)
+✔ opencode tool fails closed on invalid JSON, invalid rows, unknown actions, and leaves board unmutated (33.938084ms)
+✔ opencode plugin board path precedence: explicit option, env, config, then default (15.437681ms)
+✔ opencode command shows board via ctx.ui.notify when present and stdout fallback when absent (134.346941ms)
+✔ opencode Chief-session gating trusts only explicit live Chief fields, not ended/nextTask/task session ids (11.46089ms)
+✔ opencode Chief-session gating allows matching chief.json and silently no-ops on missing or mismatched chief.json (7.574763ms)
+✔ TUI installer copies its own plugin directory into temp HOME, is idempotent, and installed plugin loads (294.401973ms)
+✔ TUI uninstall removes only its own files and leaves server plugin, unrelated files, and sentinels untouched (335.468607ms)
+✔ TUI installer refuses missing/unsafe targets and modified or foreign files (539.871801ms)
+✔ TUI plugin registers real session.panel/app slots and keymap toggle, auto-opens on session routes (10.05347ms)
+✔ TUI panel renders visible rows in board order with wrapping, blank blocks, and safe empty/malformed boards (24.343783ms)
+✔ TUI panel wraps long subjects and unbreakable tokens into readable blocks across widths (13.649081ms)
+✔ TUI panel refreshes on board file changes and on session route/session changes (64.056353ms)
+✔ TUI panel renders real JSX tree styling from host theme tokens for header, glyphs, names, details, and divider (6.237643ms)
+✔ TUI panel falls back to readable unstyled host defaults when theme tokens are missing or partial (7.908488ms)
+✔ readStatusSnapshot keeps visible rows in board order and formats one safe line per row (37.217838ms)
+✔ missing, empty, deleted-only, malformed, and invalid-config boards are safe (18.120264ms)
+✔ wrapLine wraps at word boundaries, preserves all content, and never leaves trailing spaces (3.921599ms)
+✔ narrow widths use a sane minimum and do not loop or lose content (1.632247ms)
+✔ status watcher refreshes on created, replaced, and removed board files and stops on dispose (139.19672ms)
+✔ status watcher retries a missing parent directory and then tracks changes (50.275343ms)
+✔ tone derivation follows error > warning > success > active > neutral with real board subjects (1.068198ms)
+✔ project subject parsing keeps every word and styles the name before the first colon (0.456032ms)
+✔ panel model styles role segments with hanging indent and wraps without losing subject words (0.870388ms)
+✔ theme palette resolves OpenCode semantic tokens and safely falls back when missing or partial (1.538366ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1601.945085

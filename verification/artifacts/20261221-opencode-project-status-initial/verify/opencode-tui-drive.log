@@ -1,0 +1,111 @@
+PLUGIN_ID opencode-project-status
+SLOTS append=app,append=session.panel
+KEYMAP mode=global command=opencode-project-status.toggle bind=<leader>d palette=true
+AUTO_OPEN_HOME=undefined
+PANEL_OPEN name=opencode-project-status.board session=verify-session-1
+TOGGLE_CLOSE=closed
+TOGGLE_OPEN=open
+ROUTE_PANEL_SESSION=verify-session-2
+PANEL_TEXT_JSON=["Project status · 9","────────────────────────────────────────","","✓ Portstamp: idle; main 34c42bc; PR #16","  merged; verifier PASS; CI green","","! pstack-setup: awaits approval","","● Reminders: active","","! Dctlab: blockers parked","","✓ Injection Sentinel: PASS/merged/green","","✓ Chief runtime: merged+live","","● verify-tui: active row with a longer","  subject that wraps cleanly across","  lines","","✗ verify-tui: blocked row","","○ plain: subject"]
+PANEL_RENDER_BEGIN width=42
+Project status · 9
+────────────────────────────────────────
+
+✓ Portstamp: idle; main 34c42bc; PR #16
+  merged; verifier PASS; CI green
+
+! pstack-setup: awaits approval
+
+● Reminders: active
+
+! Dctlab: blockers parked
+
+✓ Injection Sentinel: PASS/merged/green
+
+✓ Chief runtime: merged+live
+
+● verify-tui: active row with a longer
+  subject that wraps cleanly across
+  lines
+
+✗ verify-tui: blocked row
+
+○ plain: subject
+PANEL_RENDER_END
+PANEL_STYLE_JSON={"headerFg":"#82b4fb","headerBold":true,"dividerFg":"#393f4a","dividerWidth":40,"glyphs":{"success":"✓","warning":"!","active":"●","error":"✗","neutral":"○"},"firstRow":{"glyphFg":"#aad482","nameBold":true,"nameFg":"#e0e0e1","detailFg":"#9398a2"},"continuationIndent":2}
+STYLE_THEME header=#82b4fb divider=#393f4a name=#e0e0e1 detail=#9398a2 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2
+STYLE_ROLES header=accent+bold divider=border+bold text glyph=tone+bold name=base+bold detail=muted continuation=2-space-indent
+NARROW_TEXT_JSON=["Project s…","──────────","","✓ Portstam","  p: idle;","  main","  34c42bc;","  PR #16","  merged;","  verifier","  PASS; CI","  green","","! pstack-s","  etup:","  awaits","  approval","","● Reminder","  s:","  active","","! Dctlab:","  blockers","  parked","","✓ Injectio","  n","  Sentinel","  :","  PASS/mer","  ged/gree","  n","","✓ Chief","  runtime:","  merged+l","  ive","","● verify-t","  ui:","  active","  row with","  a longer","  subject","  that","  wraps","  cleanly","  across","  lines","","✗ verify-t","  ui:","  blocked","  row","","○ plain:","  subject"]
+NARROW_MAX=10
+NARROW_RENDER_BEGIN width=12
+Project s…
+──────────
+
+✓ Portstam
+  p: idle;
+  main
+  34c42bc;
+  PR #16
+  merged;
+  verifier
+  PASS; CI
+  green
+
+! pstack-s
+  etup:
+  awaits
+  approval
+
+● Reminder
+  s:
+  active
+
+! Dctlab:
+  blockers
+  parked
+
+✓ Injectio
+  n
+  Sentinel
+  :
+  PASS/mer
+  ged/gree
+  n
+
+✓ Chief
+  runtime:
+  merged+l
+  ive
+
+● verify-t
+  ui:
+  active
+  row with
+  a longer
+  subject
+  that
+  wraps
+  cleanly
+  across
+  lines
+
+✗ verify-t
+  ui:
+  blocked
+  row
+
+○ plain:
+  subject
+NARROW_RENDER_END
+REWIDEN_MATCH=true
+MISSING_THEME_TEXT_JSON=["Project status · 9","────────────────────────────────────────","","✓ Portstamp: idle; main 34c42bc; PR #16","  merged; verifier PASS; CI green","","! pstack-setup: awaits approval","","● Reminders: active","","! Dctlab: blockers parked","","✓ Injection Sentinel: PASS/merged/green","","✓ Chief runtime: merged+live","","● verify-tui: active row with a longer","  subject that wraps cleanly across","  lines","","✗ verify-tui: blocked row","","○ plain: subject"]
+MISSING_THEME_COLORS_JSON=[]
+MISSING_THEME_OK=true
+OTHER_PANEL_TEXT_JSON=[]
+MISSING_TEXT_JSON=["Project status · 0","────────────────────────────────────────","","No active rows."]
+MALFORMED_TEXT_JSON=["Project status · 0","────────────────────────────────────────","","Project status unavailable","Board file is malformed."]
+REFRESH_BEFORE_JSON=["Project status · 1","────────────────────────────────────────","","! refresh: before"]
+REFRESH_AFTER_JSON=["Project status · 2","────────────────────────────────────────","","● refresh: after","","! refresh: added"]
+SESSION_REFRESH_BEFORE_JSON=["Project status · 1","────────────────────────────────────────","","! session: before"]
+SESSION_REFRESH_AFTER_JSON=["Project status · 1","────────────────────────────────────────","","! session: after"]
+DRIVE_OK

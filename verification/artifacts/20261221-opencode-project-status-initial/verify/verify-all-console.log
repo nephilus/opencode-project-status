@@ -1,0 +1,119 @@
+step unit-tests                 exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/unit-tests.log
+step opencode-install           exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-install.log
+step opencode-install-idempotent exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-install-idempotent.log
+step opencode-upsert            exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-upsert.log
+step opencode-list              exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-list.log
+step opencode-update            exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-update.log
+step opencode-command-notify    exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-command-notify.log
+step opencode-command-fallback  exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-command-fallback.log
+step opencode-delete            exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-delete.log
+step opencode-error-unknown     exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-error-unknown.log
+step opencode-error-delete-missing exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-error-delete-missing.log
+step opencode-error-subject     exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-error-subject.log
+step opencode-error-invalid-json exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-error-invalid-json.log
+step opencode-error-invalid-row exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-error-invalid-row.log
+step opencode-gate-missing      exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-missing.log
+step opencode-gate-mismatch     exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-mismatch.log
+step opencode-gate-mismatch-command exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-mismatch-command.log
+step opencode-gate-real-ended-list exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-real-ended-list.log
+step opencode-gate-real-ended-upsert exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-real-ended-upsert.log
+step opencode-gate-real-ended-delete exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-real-ended-delete.log
+step opencode-gate-real-ended-command exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-real-ended-command.log
+step opencode-gate-real-nexttask-list exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-real-nexttask-list.log
+step opencode-gate-real-chief-list exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-gate-real-chief-list.log
+step opencode-real-runtime      exit=1 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-real-runtime.log
+step opencode-uninstall         exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-uninstall.log
+step opencode-uninstall-idempotent exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-uninstall-idempotent.log
+PASS opencode.step.opencode-install expected exit 0, got 0
+PASS opencode.step.opencode-install-idempotent expected exit 0, got 0
+PASS opencode.step.opencode-upsert expected exit 0, got 0
+PASS opencode.step.opencode-list expected exit 0, got 0
+PASS opencode.step.opencode-update expected exit 0, got 0
+PASS opencode.step.opencode-command-notify expected exit 0, got 0
+PASS opencode.step.opencode-command-fallback expected exit 0, got 0
+PASS opencode.step.opencode-delete expected exit 0, got 0
+PASS opencode.step.opencode-error-unknown expected exit 0, got 0
+PASS opencode.step.opencode-error-delete-missing expected exit 0, got 0
+PASS opencode.step.opencode-error-subject expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-json expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-row expected exit 0, got 0
+PASS opencode.step.opencode-gate-missing expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-upsert expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-delete expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-nexttask-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-chief-list expected exit 0, got 0
+PASS opencode.step.opencode-uninstall expected exit 0, got 0
+PASS opencode.step.opencode-uninstall-idempotent expected exit 0, got 0
+PASS opencode.plugin.registration installed OpenCode plugin registered project_status tool and project-status command
+PASS opencode.install.layout install copied plugin and shared board helper into temp config dir
+PASS opencode.install.idempotent second install run reported unchanged files
+PASS opencode.upsert.output installed OpenCode plugin returned created row text and details
+PASS opencode.list.output installed OpenCode plugin list output shows the persisted row
+PASS opencode.update.output installed OpenCode plugin update output shows edited row with owner preserved
+PASS opencode.delete.output installed OpenCode plugin delete output shows removed row
+PASS opencode.upsert.board opencode-board-after-upsert.json matches expected canonical row
+PASS opencode.update.board opencode-board-after-update.json preserves owner and nextId while updating fields
+PASS opencode.delete.board opencode-board-after-delete.json has no rows and keeps nextId
+PASS opencode.file.mode.0600 board file mode 600
+PASS opencode.parent.mode.0700 board dir mode 700
+PASS opencode.board.atomic.clean board directory contains only board.json after atomic writes
+PASS opencode.command.notify command notified rendered board when ctx.ui.notify exists
+PASS opencode.command.fallback command printed rendered board when ctx.ui.notify is absent
+PASS opencode.error.unknown unknown action rejected with explicit error
+PASS opencode.error.delete-missing deleting a missing row rejected with explicit error
+PASS opencode.error.subject blank subject rejected with explicit error
+PASS opencode.error.invalid-json invalid board JSON rejected and file left unmutated
+PASS opencode.error.invalid-row invalid row rejected and file left unmutated
+PASS opencode.error.no-mutation validation errors left the main board unchanged
+PASS opencode.gating.missing missing chief.json silently no-ops and writes no board
+PASS opencode.gating.mismatch mismatched chief.json silently no-ops, writes no board, and stays read-only
+PASS opencode.gating.command mismatched chief.json command silently no-ops without notify
+PASS opencode.gating.real-fixture real-shaped fixture has live chief.sessionId plus ended/nextTask session ids
+PASS opencode.gating.real-ended-list shadow session id from ended[] silently no-ops on list
+PASS opencode.gating.real-ended-upsert shadow session id from ended[] silently no-ops on upsert
+PASS opencode.gating.real-ended-delete shadow session id from ended[] silently no-ops on delete
+PASS opencode.gating.real-ended-command shadow session id from ended[] command silently no-ops without notify
+PASS opencode.gating.real-nexttask nextTask session id silently no-ops on list
+PASS opencode.gating.real-ended.no-write real-shaped chief.json stayed read-only and denied calls left seeded board unchanged
+PASS opencode.gating.real-chief live chief.sessionId from real-shaped chief.json still authorizes tool
+PASS opencode.real-runtime.attempt real OpenCode isolated runtime attempted (exit 1); see opencode-real-runtime logs
+PASS opencode.uninstall.clean uninstall removed only installed plugin/helper and left unrelated, omp, and Pi files untouched
+PASS opencode.uninstall.idempotent second uninstall run reported absent files
+ASSERTIONS: 59 passed, 0 failed
+step opencode-tui-install       exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-tui-install.log
+step opencode-tui-install-idempotent exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-tui-install-idempotent.log
+step opencode-tui-drive         exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-tui-drive.log
+step opencode-tui-uninstall     exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-tui-uninstall.log
+step opencode-tui-uninstall-idempotent exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/opencode-tui-uninstall-idempotent.log
+PASS opencode-tui.step.opencode-tui-install expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-install-idempotent expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-drive expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall-idempotent expected exit 0, got 0
+PASS opencode-tui.install.layout install created only the opencode-project-status TUI directory/files with 0600 files in 0700 dir and rewritten helper import; server/unrelated files remain
+PASS opencode-tui.install.idempotent second TUI install run reported unchanged files
+PASS opencode-tui.plugin.registration installed TUI plugin registered session.panel/app slots and toggle keymap command through fake TUI host
+PASS opencode-tui.panel.auto-open.toggle.route panel did not auto-open on home, auto-opened on session route, toggled close/open, and reopened on route change
+PASS opencode-tui.panel.render panel rendered styled header/count/divider and glyph-marked wrapped rows in board order, collapsed newlines, excluded deleted/archived rows, and separated heading/projects with single blank lines
+PASS opencode-tui.panel.style styled JSX tree used host theme tokens for accent header, border divider, tone glyphs, bold names, and muted wrapped detail with hanging indent
+PASS opencode-tui.panel.theme.fallback missing theme rendered the same glyph/bold hierarchy without hardcoded colors
+PASS opencode-tui.panel.wrap.spacing fake-host drive printed wrapped multi-line project blocks with hanging indent, tone glyphs, and blank separator lines to the visual proof log
+PASS opencode-tui.panel.width narrow width re-wrapped every row within content width with hanging indent and no truncation/content loss, widened back reactively, and another plugin's panel rendered nothing
+PASS opencode-tui.panel.empty.malformed missing board showed safe empty view and malformed board showed safe unavailable view with header/count/divider spacing and no trailing spaces
+PASS opencode-tui.panel.refresh mounted panel refreshed reactively on board file change and on session route change with styled header and project block spacing
+PASS opencode-tui.board.modes canonical board writes kept 0600 file in 0700 parent; malformed fixture stayed unchanged
+PASS opencode-tui.uninstall.clean uninstall removed only its own TUI files/dir and left server plugin/helper, unrelated TUI plugin, and Pi/omp sentinels untouched
+PASS opencode-tui.uninstall.idempotent second TUI uninstall run reported absent files
+ASSERTIONS: 19 passed, 0 failed
+step visual-capture             exit=0 log=<owner-home>/Work/opencode-project-status/verification/artifacts/20261221-opencode-project-status-initial/verify/capture-proof.log
+PASS visual.capture.step capture-proof exit 0
+PASS visual.summary summary size 28765
+PASS visual.png png size 1090957, magic 89504e470d0a1a0a
+PASS visual.index visual-proof/index.md documents capture
+ASSERTIONS: 4 passed, 0 failed
+cleaned scratch /tmp/verify-opencode-project-status-20261221-opencode-project-status-initial
+ASSERTIONS: 114 passed, 0 failed
