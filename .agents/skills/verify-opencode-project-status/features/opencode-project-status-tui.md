@@ -66,17 +66,23 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   "Project", palette `true`, bind `<leader>v`, distinct from toggle and from
   host `<leader>p` media binding). On a session route it reads the board, filters
   to visible rows, and selects one by command argument (row id `#N`/`N` or
-  unique subject prefix) or by `ui.dialog.select` over visible rows (fallback:
-  validated `ui.dialog.prompt` titled "Project row id"). It then opens its own
-  `ui.dialog.prompt` with the row subject as title and placeholder "What do you
-  want to do with this project?", builds
+  unique subject prefix) or by `ui.dialog.select` over visible rows with
+  `{ value: String(row.id), title: rowLabel(row) }` options (the real host
+  renders option `title` and resolves the picked option's `value`, so `label`
+  is not used; fallback: validated `ui.dialog.prompt` titled "Project row id").
+  It then opens its own `ui.dialog.prompt` with the row subject as title and
+  placeholder "What do you want to do with this project?", builds
   `${subject}\nStatus: ${status}\n${description}\n\n${input}`, calls
   `client.session.generate({ sessionID, prompt })` on `ui.router.current()`,
   and on success writes only `metadata.lastDispatch = { at, sessionID }` on the
   chosen row via `writeBoard` (subject, status, description, owner, other
   metadata keys, and every other row preserved; atomic `0600` board write).
-  Success toast includes the row id. Cancel/empty input shows an info toast and
-  does not call generate; non-session route shows a warning toast and no dialog
+  Success toast includes the row id. Cancel at the row select or input prompt
+  shows an info "Compose cancelled." toast and does not call generate; empty
+  input shows an info "Nothing to send." toast; an unmatched select value
+  (including an undefined option value or unknown id) shows a warning with the
+  value and no send; a host with neither `dialog.select` nor `dialog.prompt`
+  shows an error toast; non-session route shows a warning toast and no dialog
   or generate; generate error shows an error toast and leaves the board
   unchanged; unknown row argument shows a warning toast and no send.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
@@ -141,11 +147,14 @@ then:
    colors), non-matching panel name rendering nothing, missing/malformed
    boards, reactive board file refresh (watcher), session-change refresh
    (watcher disabled), and the compose journey with fake `ui.dialog.select`,
-   `ui.dialog.prompt`, and `client.session.generate` capture stubs (select and
-   argument row paths, prompt-fallback row id, payload with subject/status/
-   description/blank/input, `metadata.lastDispatch` update preserving fields,
-   cancel/empty/unknown/non-session/generate-error behavior), writing board
-   fixtures with the installed `board.js`.
+   `ui.dialog.prompt`, and `client.session.generate` capture stubs mirroring
+   the real `{value,title}` select option shape and resolving the picked
+   `option.value` or `undefined` on cancel (select and argument row paths,
+   prompt-fallback row id, payload with subject/status/description/blank/input,
+   `metadata.lastDispatch` update preserving fields,
+   cancel/empty/unmatched-value warning/no-dialog error/unknown/non-session/
+   generate-error behavior), writing board fixtures with the installed
+   `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
    sentinels intact, and report `absent` on rerun.

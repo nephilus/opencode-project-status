@@ -158,17 +158,21 @@ Behavior:
   host media binding; `<leader>v` is free in OpenCode v2.5.1 defaults). Running
   it on a session route picks a visible board row: pass a row id (`#2` or `2`)
   or unique subject prefix as the command argument, otherwise the plugin opens
-  its own `ui.dialog.select` row list (falling back to a validated "Project row
-  id" `ui.dialog.prompt` when select is unavailable). It then opens
-  `ui.dialog.prompt` titled with the row subject and placeholder "What do you
-  want to do with this project?", separate from the main TUI composer. On
-  submit it sends `${subject}\nStatus: ${status}\n${description}\n\n${input}`
-  to the active session through `client.session.generate` and updates only that
-  row's `metadata.lastDispatch = { at, sessionID }` (all other fields and
-  metadata keys are preserved, and the board write stays atomic). Cancel or
-  empty input shows an info toast and sends nothing; a non-session route shows
-  a warning toast; a `session.generate` error shows an error toast and leaves
-  the board unchanged.
+  its own `ui.dialog.select` row list with `{ value, title }` options (the real
+  host renders option `title` and resolves the picked option's `value`; it
+  falls back to a validated "Project row id" `ui.dialog.prompt` when select is
+  unavailable). It then opens `ui.dialog.prompt` titled with the row subject
+  and placeholder "What do you want to do with this project?", separate from
+  the main TUI composer. On submit it sends
+  `${subject}\nStatus: ${status}\n${description}\n\n${input}` to the active
+  session through `client.session.generate` and updates only that row's
+  `metadata.lastDispatch = { at, sessionID }` (all other fields and metadata
+  keys are preserved, and the board write stays atomic). Cancel at the row
+  select or input prompt shows an info toast and sends nothing; an unmatched
+  select value shows a warning with the value; a host with neither select nor
+  prompt dialog shows an error toast; empty input shows an info toast; a
+  non-session route shows a warning toast; a `session.generate` error shows an
+  error toast and leaves the board unchanged.
 - **Rendering** — header `Project status · N` in bold accent, width-matched `─`
   divider in the border color, one blank line, then filtered rows in board
   order as glyph-marked project blocks (`✗` error, `!` warning, `✓` success,
