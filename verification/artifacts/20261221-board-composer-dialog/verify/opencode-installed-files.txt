@@ -1,0 +1,3 @@
+./lib/omp-project-status/board-actions.js
+./lib/omp-project-status/board.js
+./plugins/omp-project-status.js
