@@ -1,5 +1,6 @@
 import { readBoard, resolveBoardPath, writeBoard } from "../../src/board.js";
 import { compactSubject, isDisplayableRow } from "./status.js";
+import { createSuggestionController } from "./suggest.js";
 
 export const COMPOSE_COMMAND_ID = "opencode-project-status.compose";
 export const COMPOSE_KEYBIND = "<leader>v";
@@ -218,6 +219,8 @@ export async function composeFromProjectStatus(context, options = {}) {
     return { ok: false, reason: "no-prompt" };
   }
   let input;
+  const suggestions = createSuggestionController(context, row, options);
+  suggestions.start();
   try {
     input = await dialog.prompt({
       title: compactSubject(row.subject),
@@ -226,6 +229,8 @@ export async function composeFromProjectStatus(context, options = {}) {
   } catch (error) {
     showToast(context, "error", error?.message ?? String(error), "Compose failed");
     return { ok: false, reason: "prompt-error" };
+  } finally {
+    suggestions.stop();
   }
   if (input === undefined || input === null) {
     showToast(context, "info", "Compose cancelled.");

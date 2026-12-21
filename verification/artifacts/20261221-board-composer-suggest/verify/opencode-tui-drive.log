@@ -1,0 +1,129 @@
+PLUGIN_ID opencode-project-status
+SLOTS append=app,append=session.panel
+KEYMAP mode=global command=opencode-project-status.toggle bind=<leader>d palette=true
+AUTO_OPEN_HOME=undefined
+PANEL_OPEN name=opencode-project-status.board session=verify-session-1
+TOGGLE_CLOSE=closed
+TOGGLE_OPEN=open
+ROUTE_PANEL_SESSION=verify-session-2
+PANEL_TEXT_JSON=["Project status · 9","────────────────────────────────────────","","✓ Portstamp: idle; main 34c42bc; PR #16","  merged; verifier PASS; CI green","","! pstack-setup: awaits approval","","● Reminders: active","","! Dctlab: blockers parked","","✓ Injection Sentinel: PASS/merged/green","","✓ Chief runtime: merged+live","","● verify-tui: active row with a longer","  subject that wraps cleanly across","  lines","","✗ verify-tui: blocked row","","○ plain: subject"]
+PANEL_RENDER_BEGIN width=42
+Project status · 9
+────────────────────────────────────────
+
+✓ Portstamp: idle; main 34c42bc; PR #16
+  merged; verifier PASS; CI green
+
+! pstack-setup: awaits approval
+
+● Reminders: active
+
+! Dctlab: blockers parked
+
+✓ Injection Sentinel: PASS/merged/green
+
+✓ Chief runtime: merged+live
+
+● verify-tui: active row with a longer
+  subject that wraps cleanly across
+  lines
+
+✗ verify-tui: blocked row
+
+○ plain: subject
+PANEL_RENDER_END
+PANEL_STYLE_JSON={"headerFg":"#82b4fb","headerBold":true,"dividerFg":"#393f4a","dividerWidth":40,"glyphs":{"success":"✓","warning":"!","active":"●","error":"✗","neutral":"○"},"firstRow":{"glyphFg":"#aad482","nameBold":true,"nameFg":"#e0e0e1","detailFg":"#9398a2"},"continuationIndent":2}
+STYLE_THEME header=#82b4fb divider=#393f4a name=#e0e0e1 detail=#9398a2 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2
+STYLE_ROLES header=accent+bold divider=border+bold text glyph=tone+bold name=base+bold detail=muted continuation=2-space-indent
+NARROW_TEXT_JSON=["Project s…","──────────","","✓ Portstam","  p: idle;","  main","  34c42bc;","  PR #16","  merged;","  verifier","  PASS; CI","  green","","! pstack-s","  etup:","  awaits","  approval","","● Reminder","  s:","  active","","! Dctlab:","  blockers","  parked","","✓ Injectio","  n","  Sentinel","  :","  PASS/mer","  ged/gree","  n","","✓ Chief","  runtime:","  merged+l","  ive","","● verify-t","  ui:","  active","  row with","  a longer","  subject","  that","  wraps","  cleanly","  across","  lines","","✗ verify-t","  ui:","  blocked","  row","","○ plain:","  subject"]
+NARROW_MAX=10
+NARROW_RENDER_BEGIN width=12
+Project s…
+──────────
+
+✓ Portstam
+  p: idle;
+  main
+  34c42bc;
+  PR #16
+  merged;
+  verifier
+  PASS; CI
+  green
+
+! pstack-s
+  etup:
+  awaits
+  approval
+
+● Reminder
+  s:
+  active
+
+! Dctlab:
+  blockers
+  parked
+
+✓ Injectio
+  n
+  Sentinel
+  :
+  PASS/mer
+  ged/gree
+  n
+
+✓ Chief
+  runtime:
+  merged+l
+  ive
+
+● verify-t
+  ui:
+  active
+  row with
+  a longer
+  subject
+  that
+  wraps
+  cleanly
+  across
+  lines
+
+✗ verify-t
+  ui:
+  blocked
+  row
+
+○ plain:
+  subject
+NARROW_RENDER_END
+REWIDEN_MATCH=true
+MISSING_THEME_TEXT_JSON=["Project status · 9","────────────────────────────────────────","","✓ Portstamp: idle; main 34c42bc; PR #16","  merged; verifier PASS; CI green","","! pstack-setup: awaits approval","","● Reminders: active","","! Dctlab: blockers parked","","✓ Injection Sentinel: PASS/merged/green","","✓ Chief runtime: merged+live","","● verify-tui: active row with a longer","  subject that wraps cleanly across","  lines","","✗ verify-tui: blocked row","","○ plain: subject"]
+MISSING_THEME_COLORS_JSON=[]
+MISSING_THEME_OK=true
+OTHER_PANEL_TEXT_JSON=[]
+MISSING_TEXT_JSON=["Project status · 0","────────────────────────────────────────","","No active rows."]
+MALFORMED_TEXT_JSON=["Project status · 0","────────────────────────────────────────","","Project status unavailable","Board file is malformed."]
+REFRESH_BEFORE_JSON=["Project status · 1","────────────────────────────────────────","","! refresh: before"]
+REFRESH_AFTER_JSON=["Project status · 2","────────────────────────────────────────","","● refresh: after","","! refresh: added"]
+SESSION_REFRESH_BEFORE_JSON=["Project status · 1","────────────────────────────────────────","","! session: before"]
+SESSION_REFRESH_AFTER_JSON=["Project status · 1","────────────────────────────────────────","","! session: after"]
+COMPOSE_COMMAND id=opencode-project-status.compose title=Compose from project status group=Project bind=<leader>v palette=true
+COMPOSE_SEND_API method=session.prompt delivery=queue generateCalls=0
+COMPOSE_SELECT_JSON={"result":{"ok":true,"rowId":2,"subject":"compose-beta: active work","sessionID":"verify-session-compose","prompt":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port"},"selectCalls":[{"title":"Project status: compose","placeholder":"Select a project row","options":[{"value":"1","title":"#1 compose-alpha: waiting"},{"value":"2","title":"#2 compose-beta: active work"}]}],"promptCalls":[{"title":"compose-beta: active work","placeholder":"What do you want to do with this project?"}],"sessionPromptCalls":[{"sessionID":"verify-session-compose","text":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Project status","message":"Sent to session verify-session-compose and updated row #2 compose-beta: active work.","variant":"success"}]}
+COMPOSE_BOARD_JSON={"version":1,"updatedAt":"2026-12-21T13:49:37.330Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes"},"updatedAt":null},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{"lastDispatch":{"at":"2026-12-21T13:49:37.330Z","sessionID":"verify-session-compose"}},"updatedAt":"2026-12-21T13:49:37.330Z"},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}
+COMPOSE_ARG_JSON={"result":{"ok":true,"rowId":1,"subject":"compose-alpha: waiting","sessionID":"verify-session-compose","prompt":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch"},"selectCalls":[{"title":"Project status: compose","placeholder":"Select a project row","options":[{"value":"1","title":"#1 compose-alpha: waiting"},{"value":"2","title":"#2 compose-beta: active work"}]}],"promptCalls":[{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"}],"sessionPromptCalls":[{"sessionID":"verify-session-compose","text":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Project status","message":"Sent to session verify-session-compose and updated row #1 compose-alpha: waiting.","variant":"success"}],"board":{"version":1,"updatedAt":"2026-12-21T13:49:37.331Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes","lastDispatch":{"at":"2026-12-21T13:49:37.331Z","sessionID":"verify-session-compose"}},"updatedAt":"2026-12-21T13:49:37.331Z"},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{"lastDispatch":{"at":"2026-12-21T13:49:37.330Z","sessionID":"verify-session-compose"}},"updatedAt":"2026-12-21T13:49:37.330Z"},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_CANCEL_JSON={"cancelResult":{"ok":false,"reason":"cancelled"},"emptyResult":{"ok":false,"reason":"empty-input"},"promptCalls":[{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"},{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"}],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"Compose cancelled.","variant":"info"},{"title":"Project status","message":"Nothing to send.","variant":"info"}]}
+COMPOSE_UNMATCHED_JSON={"result":{"ok":false,"reason":"row-not-found"},"selectCalls":[{"title":"Project status: compose","placeholder":"Select a project row","options":[{"value":"1","title":"#1 compose-alpha: waiting"},{"value":"2","title":"#2 compose-beta: active work"}]}],"promptCalls":[],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"Selected project row value \"99\" does not match any row.","variant":"warning"}],"boardUnchanged":true}
+COMPOSE_NODIALOG_JSON={"result":{"ok":false,"reason":"no-dialog"},"selectCalls":[],"promptCalls":[],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"The TUI host does not offer a dialog selection prompt.","variant":"error"}]}
+COMPOSE_NOSESSION_JSON={"result":{"ok":false,"reason":"no-session"},"promptCalls":[],"selectCalls":[],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"Open a session to compose from project status.","variant":"warning"}]}
+COMPOSE_ERROR_BOARD_UNCHANGED=true
+COMPOSE_ERROR_JSON={"result":{"ok":false,"reason":"prompt-api-error"},"sessionPromptCalls":[{"sessionID":"verify-session-compose-error","text":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\nwill fail","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Compose failed","message":"simulated provider failure","variant":"error"}],"board":{"version":1,"updatedAt":"2026-12-21T00:00:00.000Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes"},"updatedAt":null},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{},"updatedAt":null},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_FALLBACK_JSON={"result":{"ok":true,"rowId":1,"subject":"compose-alpha: waiting","sessionID":"verify-session-compose-fallback","prompt":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\nfallback input"},"promptCalls":[{"title":"Project row id","placeholder":"#1 compose-alpha: waiting | #2 compose-beta: active work"},{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"}],"selectCalls":[],"sessionPromptCalls":[{"sessionID":"verify-session-compose-fallback","text":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\nfallback input","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Project status","message":"Sent to session verify-session-compose-fallback and updated row #1 compose-alpha: waiting.","variant":"success"}],"board":{"version":1,"updatedAt":"2026-12-21T13:49:37.336Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes","lastDispatch":{"at":"2026-12-21T13:49:37.336Z","sessionID":"verify-session-compose-fallback"}},"updatedAt":"2026-12-21T13:49:37.336Z"},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{},"updatedAt":null},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_NOPROMPTAPI_BOARD_UNCHANGED=true
+COMPOSE_NOPROMPTAPI_JSON={"result":{"ok":false,"reason":"no-prompt-api"},"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Compose failed","message":"The session prompt API is unavailable.","variant":"error"}],"board":{"version":1,"updatedAt":"2026-12-21T00:00:00.000Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes"},"updatedAt":null},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{},"updatedAt":null},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_SUGGEST_REQUEST model=verify-provider/verify-model variant=fast promptHasRowContext=true promptHasDraft=true
+COMPOSE_SUGGEST_GHOST text=" port" left=17 top=8 fg=#9398a2 layerEnabled=true
+COMPOSE_SUGGEST_ACCEPT text="finish the beta port" ghostHidden=true layerEnabled=false
+COMPOSE_SUGGEST_JSON={"model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"},"promptHasRowContext":true,"promptHasDraft":true,"ghost":{"text":" port","left":17,"top":8,"fg":"#9398a2","layerEnabled":true,"mode":"modal","priority":10,"tabBind":"tab"},"accepted":{"editorText":"finish the beta port","ghostHidden":true,"layerEnabled":false},"result":{"ok":true,"rowId":2,"subject":"compose-beta: active work","sessionID":"verify-session-compose-suggest","prompt":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port"},"sessionPromptCalls":[{"sessionID":"verify-session-compose-suggest","text":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port","delivery":"queue"}],"generateCalls":0,"experimentalGenerateCalls":[{"prompt":"Continue a draft message a developer is typing to their AI coding agent.\nProject row context:\nSubject: compose-beta: active work\nStatus: active\nDescription: beta detail\n\nDraft:\nfinish the beta\n\nContinue the draft naturally in the same language and tone as the draft.\nReply with only the continuation text that comes after the draft, one line, at most 40 words.\nDo not repeat the draft. Reply NONE if nothing fits.","model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"}}]}
+DRIVE_OK

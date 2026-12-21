@@ -40,8 +40,62 @@ const {
 } = mod;
 const runtimeMod = await import(pathToFileURL(join(pluginDir, "runtime.js")).href);
 const boardMod = await import(pathToFileURL(join(pluginDir, "board.js")).href);
+const suggestMod = await import(pathToFileURL(join(pluginDir, "suggest.js")).href);
 const { fallbackRuntime } = runtimeMod;
 const { readBoard, writeBoard } = boardMod;
+
+function createDriveEditor() {
+  return {
+    plainText: "",
+    x: 2,
+    y: 8,
+    width: 36,
+    visualCursor: { visualCol: 0, visualRow: 0 },
+    isDestroyed: false,
+    cursorOffset: 0,
+    setText(text) {
+      this.plainText = String(text);
+      this.cursorOffset = this.plainText.length;
+      this.gotoBufferEnd();
+    },
+    gotoBufferEnd() {
+      const lines = this.plainText.split("\n");
+      const last = lines.at(-1) ?? "";
+      this.visualCursor = { visualCol: last.length, visualRow: lines.length - 1 };
+      this.cursorOffset = this.plainText.length;
+    },
+    getTextRange(start, end) {
+      return this.plainText.slice(Math.max(0, start), Math.max(0, end));
+    },
+  };
+}
+
+function createDriveSuggestionRuntime() {
+  const Show = Symbol("Show");
+  return {
+    Show,
+    createSignal(initial) {
+      let value = initial;
+      return [
+        () => value,
+        (next) => {
+          value = typeof next === "function" ? next(value) : next;
+        },
+      ];
+    },
+    createElement(type, props) {
+      return { type, props };
+    },
+    createComponent(component, props) {
+      if (component === Show) {
+        const when = props.when;
+        if (!when) return null;
+        return props.children(() => props.when);
+      }
+      return typeof component === "function" ? component(props) : null;
+    },
+  };
+}
 
 function realTheme() {
   return {
@@ -89,6 +143,11 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   const selectCalls = [];
   const sessionPromptCalls = [];
   const generateCalls = [];
+  const experimentalGenerateCalls = [];
+  const layerFactories = [];
+  const editor = createDriveEditor();
+  const renderer = { currentFocusedEditor: undefined };
+  let pendingPrompt = null;
   let promptAnswers = Array.isArray(options.promptAnswers) ? [...options.promptAnswers] : [];
   let selectAnswers = Array.isArray(options.selectAnswers) ? [...options.selectAnswers] : [];
   let sessionPromptError = options.sessionPromptError;
@@ -99,6 +158,14 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   if (options.prompt !== false) {
     dialog.prompt = async (args) => {
       promptCalls.push(args);
+      if (options.composeEditor) {
+        editor.plainText = "";
+        editor.gotoBufferEnd();
+        renderer.currentFocusedEditor = editor;
+        return new Promise((resolve, reject) => {
+          pendingPrompt = { resolve, reject };
+        });
+      }
       const next = promptAnswers.shift();
       return typeof next === "function" ? next(args) : next;
     };
@@ -125,8 +192,10 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   }
 
   const ctx = {
-    options: {},
+    options: options.contextOptions ?? {},
     theme,
+    renderer,
+    ...(options.suggestionRuntime ? { suggestionRuntime: options.suggestionRuntime } : {}),
     ui: {
       slot(claim) {
         const placementKeys = ["prepend", "append", "before", "after", "replace"].filter(
@@ -176,6 +245,17 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
         },
       },
       dialog,
+      model: {
+        current() {
+          if (options.sessionModel === null) return undefined;
+          return (
+            options.sessionModel ?? {
+              providerID: "verify-provider",
+              modelID: "verify-model",
+            }
+          );
+        },
+      },
     },
     client: {
       session: {
@@ -193,9 +273,22 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
               },
             }),
       },
+      experimental: {
+        generate: {
+          async text(args, callOptions) {
+            experimentalGenerateCalls.push({ args, options: callOptions });
+            if (options.generateTextError) throw options.generateTextError;
+            if (typeof options.generateText === "function") {
+              return options.generateText(args, callOptions);
+            }
+            return options.generateTextResult ?? { text: "" };
+          },
+        },
+      },
     },
     keymap: {
       layer(factory) {
+        layerFactories.push(factory);
         layers.push(factory());
       },
     },
@@ -211,6 +304,35 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     selectCalls,
     sessionPromptCalls,
     generateCalls,
+    experimentalGenerateCalls,
+    layerFactories,
+    editor,
+    renderer,
+    typeEditor(text) {
+      editor.plainText = text;
+      editor.gotoBufferEnd();
+    },
+    confirmPrompt(value) {
+      if (!pendingPrompt) throw new Error("no pending editor prompt");
+      const resolve = pendingPrompt.resolve;
+      pendingPrompt = null;
+      renderer.currentFocusedEditor = undefined;
+      resolve(value === undefined ? editor.plainText : value);
+    },
+    cancelPrompt() {
+      if (!pendingPrompt) throw new Error("no pending editor prompt");
+      const resolve = pendingPrompt.resolve;
+      pendingPrompt = null;
+      renderer.currentFocusedEditor = undefined;
+      resolve(undefined);
+    },
+    rejectPrompt(error) {
+      if (!pendingPrompt) throw new Error("no pending editor prompt");
+      const reject = pendingPrompt.reject;
+      pendingPrompt = null;
+      renderer.currentFocusedEditor = undefined;
+      reject(error);
+    },
     setPromptAnswers(next) {
       promptAnswers = Array.isArray(next) ? [...next] : [];
     },
@@ -237,6 +359,31 @@ function slotFor(host, placement) {
 
 function mountApp(host) {
   return slotFor(host, "app").render({});
+}
+
+function suggestionSlot(host) {
+  const appSlots = host.slots.filter((claim) => claim.append === "app");
+  return appSlots.length > 1 ? appSlots.at(-1) : undefined;
+}
+
+function ghostNode(host) {
+  const slot = suggestionSlot(host);
+  return slot ? slot.render({}) : null;
+}
+
+function suggestionLayer(host) {
+  for (let index = host.layerFactories.length - 1; index >= 0; index -= 1) {
+    const layer = host.layerFactories[index]();
+    if (
+      Array.isArray(layer?.commands) &&
+      layer.commands.some(
+        (command) => command.id === suggestMod.SUGGEST_ACCEPT_COMMAND_ID,
+      )
+    ) {
+      return layer;
+    }
+  }
+  return undefined;
 }
 
 function panelInput(host, overrides = {}) {
@@ -1169,6 +1316,128 @@ try {
     generateCalls: noPromptApiHost.generateCalls,
     toasts: noPromptApiHost.toasts,
     board: readBoard(composeBoardPath),
+  });
+
+  seedBoard(composeBoardPath, composeRows);
+  const suggestRuntime = createDriveSuggestionRuntime();
+  const suggestHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-suggest" },
+    42,
+    {
+      selectAnswers: ["2"],
+      composeEditor: true,
+      suggestionRuntime: suggestRuntime,
+      contextOptions: { autocompleteDelay: 10 },
+      sessionModel: {
+        providerID: "verify-provider",
+        modelID: "verify-model",
+        variant: "fast",
+      },
+      generateTextResult: { text: "finish the beta port" },
+    },
+  );
+  await composePlugin.setup(suggestHost.ctx);
+  const suggestCommand = suggestHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const suggestRun = suggestCommand.run();
+  await waitFor(
+    () => suggestHost.promptCalls.length === 1 && suggestionSlot(suggestHost),
+  );
+  suggestHost.typeEditor("finish the beta");
+  await waitFor(() => suggestHost.experimentalGenerateCalls.length === 1);
+  const suggestCall = suggestHost.experimentalGenerateCalls[0];
+  const suggestModel = suggestCall.args.model;
+  assert(
+    suggestModel.providerID === "verify-provider" &&
+      suggestModel.id === "verify-model" &&
+      suggestModel.variant === "fast",
+    "compose suggestion did not use the session model ref",
+  );
+  assert(
+    /compose-beta: active work/.test(suggestCall.args.prompt) &&
+      /finish the beta/.test(suggestCall.args.prompt),
+    "compose suggestion prompt missing row context or draft",
+  );
+  await waitFor(() => ghostNode(suggestHost));
+  const ghostBox = ghostNode(suggestHost);
+  const ghostText = ghostBox.props.children;
+  const activeLayer = suggestionLayer(suggestHost);
+  assert(
+    ghostBox.props.position === "absolute" &&
+      ghostBox.props.height === 1 &&
+      ghostBox.props.zIndex === 1000 &&
+      ghostBox.props.left === suggestHost.editor.x + "finish the beta".length &&
+      ghostBox.props.top === suggestHost.editor.y &&
+      ghostText.props.wrapMode === "none" &&
+      ghostText.props.children === " port",
+    "compose suggestion ghost text/position mismatch",
+  );
+  assert(
+    activeLayer &&
+      activeLayer.mode === "modal" &&
+      activeLayer.priority === 10 &&
+      activeLayer.enabled === true,
+    "compose suggestion modal layer was not enabled while a suggestion was visible",
+  );
+  const acceptCommand = activeLayer.commands.find(
+    (command) => command.id === suggestMod.SUGGEST_ACCEPT_COMMAND_ID,
+  );
+  assert(acceptCommand?.bind === "tab", "compose suggestion tab bind mismatch");
+  logLine(
+    `COMPOSE_SUGGEST_REQUEST model=${suggestModel.providerID}/${suggestModel.id} variant=${suggestModel.variant} promptHasRowContext=true promptHasDraft=true`,
+  );
+  logLine(
+    `COMPOSE_SUGGEST_GHOST text=${JSON.stringify(ghostText.props.children)} left=${ghostBox.props.left} top=${ghostBox.props.top} fg=${ghostText.props.fg} layerEnabled=${activeLayer.enabled}`,
+  );
+  assert(acceptCommand.run() === true, "compose suggestion tab accept did not handle");
+  assert(
+    suggestHost.editor.plainText === "finish the beta port",
+    "compose suggestion tab accept did not set editor text",
+  );
+  assert(ghostNode(suggestHost) === null, "compose suggestion ghost stayed visible after accept");
+  const layerAfterAccept = suggestionLayer(suggestHost);
+  assert(
+    layerAfterAccept.enabled === false,
+    "compose suggestion modal layer stayed enabled after accept",
+  );
+  logLine(
+    `COMPOSE_SUGGEST_ACCEPT text=${JSON.stringify(suggestHost.editor.plainText)} ghostHidden=true layerEnabled=${layerAfterAccept.enabled}`,
+  );
+  suggestHost.confirmPrompt();
+  const suggestResult = await suggestRun;
+  assert(suggestResult.ok === true, "compose suggestion flow did not send");
+  assert(
+    /finish the beta port$/.test(suggestHost.sessionPromptCalls.at(-1)?.text ?? "") &&
+      suggestHost.sessionPromptCalls.at(-1)?.delivery === "queue" &&
+      suggestHost.generateCalls.length === 0,
+    "compose suggestion accept did not send the accepted editor text through session.prompt",
+  );
+  logJson("COMPOSE_SUGGEST_JSON", {
+    model: suggestModel,
+    promptHasRowContext: /compose-beta: active work/.test(suggestCall.args.prompt),
+    promptHasDraft: /finish the beta/.test(suggestCall.args.prompt),
+    ghost: {
+      text: ghostText.props.children,
+      left: ghostBox.props.left,
+      top: ghostBox.props.top,
+      fg: ghostText.props.fg,
+      layerEnabled: activeLayer.enabled,
+      mode: activeLayer.mode,
+      priority: activeLayer.priority,
+      tabBind: acceptCommand.bind,
+    },
+    accepted: {
+      editorText: suggestHost.editor.plainText,
+      ghostHidden: ghostNode(suggestHost) === null,
+      layerEnabled: layerAfterAccept.enabled,
+    },
+    result: suggestResult,
+    sessionPromptCalls: suggestHost.sessionPromptCalls.slice(-1),
+    generateCalls: suggestHost.generateCalls.length,
+    experimentalGenerateCalls: suggestHost.experimentalGenerateCalls.map(
+      (call) => call.args,
+    ),
   });
 
   logLine("DRIVE_OK");
