@@ -1,8 +1,8 @@
-# OpenCode TUI project-status panel (`opencode-project-status`)
+# OpenCode TUI project-status board (`opencode-project-status`)
 
 `opencode/tui/{plugin.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js}` is an
 OpenCode V2 **TUI** plugin that shows ongoing project rows from the shared board
-in the right session pane, provides a separate keyboard composer dialog for
+as content of the host's default right sidebar (`sidebar.content`), provides a separate keyboard composer dialog for
 dispatching a chosen row plus typed input to the active session, and offers
 session-model prompt suggestions while typing in that dialog. `opencode/install-tui.mjs` installs it as its own
 directory, separate from the server board plugin (`opencode/plugin.js` +
@@ -34,7 +34,7 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   two-column hanging indent aligned under the name (`  detail`). Tones are
   deterministic by priority error > warning > success > active > neutral.
   Subject whitespace and embedded newlines/tabs collapse to single spaces; each
-  subject word-wraps at word boundaries to the panel content width (`width - 2`
+  subject word-wraps at word boundaries to the sidebar content width (`width - 2`
   columns padding, minimum sane content width 4 columns) with two columns
   reserved for glyph/indent, preserving every word with no `…` truncation. Only
   a single unbreakable token wider than the content width is split into
@@ -46,22 +46,28 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   and details wrap and never throw.
 - `opencode-tui.refresh` — watches the resolved board directory with `fs.watch`
   for create/change/rename/delete with a non-resetting debounce and an unref'd
-  250 ms poll fallback that discovers missing parent directories. The panel
-  effect also reads reactive `panel.sessionID`, so a session/route change
-  re-reads the board even with no file event. Component cleanup stops the
-  watcher.
+  250 ms poll fallback that discovers missing parent directories. The board
+  component effect also reads the reactive `sidebar.content` input
+  `sessionID`, so a session/route change re-reads the board even with no file
+  event. Component cleanup stops the watcher.
 - `opencode-tui.runtime` — inside OpenCode, `solid-js` and
   `@opentui/solid/jsx-runtime` resolve to the host runtime modules.
   `runtime.js` provides a minimal compatible signal/effect/JSX subset only when
   those host modules are unavailable in plain Node (unit tests and the fake TUI
-  host drive); the plugin still calls the real host slot, keymap, router, and
-  panel APIs.
-- `opencode-tui.slots` — setup registers the `session.panel` contribution
-  `opencode-project-status.board` and an `app` slot effect that auto-opens the
-  panel on session routes; a global keymap layer command
-  `opencode-project-status.toggle` (palette title "Toggle project status
-  panel", bind `<leader>d`) closes/reopens it, and non-session routes show an
-  info toast. Another plugin's panel name renders nothing.
+  host drive); the plugin still calls the real host slot, keymap, dialog, and
+  router APIs.
+- `opencode-tui.slots` — setup appends the board to `sidebar.content` with the
+  host-provided `{ sessionID }` input, so it renders inside the host's default
+  right sidebar (42 columns, `width` optionally honored) instead of claiming a
+  custom `session.panel`. The host `<leader>b` (`session.sidebar.toggle`) hides
+  and shows the whole sidebar with the board inside it; showing it again
+  restores the board. An `app` slot effect resets the plugin-owned collapsed
+  signal on session routes so the board auto-shows on entering or changing
+  sessions. A global keymap layer command `opencode-project-status.toggle`
+  (palette title "Toggle project status board", bind `<leader>d`) toggles the
+  plugin-owned collapsed state so the board hides and returns on the next press
+  without touching host sidebar state; non-session routes show an info toast.
+  No `session.panel` contribution and no `ui.panel.open` call are made.
 - `opencode-tui.compose` — global keymap command
   `opencode-project-status.compose` (title "Compose from project status", group
   "Project", palette `true`, bind `<leader>v`, distinct from toggle and from
@@ -166,11 +172,14 @@ node opencode/install-tui.mjs install --target-home <temp-home>
 # or: node opencode/install-tui.mjs install --config-dir <opencode-config-dir>
 ```
 
-Start OpenCode; in a session, the `Project status` panel auto-opens in the
-right pane for the active session and shows each ongoing board row as a
-word-wrapped block with blank lines between projects. Press `<leader>d`
-(default leader `ctrl+x`) or run **Project status: Toggle project status
-panel** from the command palette to close/reopen it. Press `<leader>v` or run
+Start OpenCode; in a session, the `Project status` board appears automatically
+inside the default right sidebar (`sidebar.content`) for the active session and
+shows each ongoing board row as a word-wrapped block with blank lines between
+projects. Press the host `<leader>b` (`session.sidebar.toggle`) to hide the
+sidebar and press it again to bring the sidebar and board back. Press
+`<leader>d` (default leader `ctrl+x`) or run **Project status: Toggle project
+status board** from the command palette to hide/show just the project board
+inside the sidebar. Press `<leader>v` or run
 **Compose from project status** from the command palette to pick a visible
 board row, type in the plugin's own dialog (not the main TUI composer), and
 send the row context plus input to the active session; the row gains
@@ -196,19 +205,24 @@ then:
 2. Runs `scripts/opencode-tui-drive.mjs`, which imports the installed
    `.../plugins/opencode-project-status/tui.js` default plugin and builds a
    fake TUI host matching the real API surface (`ui.slot` placement validation,
-   reactive `ui.router.current`, `ui.panel.open/close/current` session-route
-   semantics, `ui.toast.show`, `keymap.layer`, real-shaped `context.theme`
-   semantic tokens). It verifies slot registration (`append=app`,
-   `append=session.panel`), keymap command, no auto-open on home, auto-open on
-   session route, toggle close/open, auto-open on route change, styled
+   reactive `ui.router.current`, host right-pane sidebar visibility and
+   `<leader>b` toggle modeling (an open panel closes and restores the sidebar;
+   otherwise sidebar visibility flips), optional `ui.panel` compatibility stub
+   that the plugin must not call, `ui.toast.show`, `keymap.layer`, real-shaped
+   `context.theme` semantic tokens). It verifies slot registration
+   (`append=app`, `append=sidebar.content`, no `session.panel`), keymap
+   command, no board on home route, auto-show on session route, host
+   `<leader>b` sidebar off/on restoring the board, `<leader>d` toggle off/on
+   restoring the board, auto-show on route change after a toggle-off, styled
    board-order rendering with theme token assertions on real JSX props,
    deleted/archived exclusion, newline/tab collapse, word wrapping with blank
    project-block separators, narrow-width re-wrap with hanging indent and
    content preservation, reactive width change back to wide, no trailing
    spaces, missing-theme fallback (same text/bold hierarchy, no hardcoded
-   colors), non-matching panel name rendering nothing, missing/malformed
-   boards, reactive board file refresh (watcher), session-change refresh
-   (watcher disabled), and the compose journey with fake `ui.dialog.select`,
+   colors), no session id rendering nothing, missing/malformed boards, reactive
+   board file refresh (watcher), session-change refresh (watcher disabled), and
+   the compose journey with the sidebar hidden to prove compose is independent
+   of sidebar state, with fake `ui.dialog.select`,
    `ui.dialog.prompt`, a `client.session.prompt` capture stub, and a
    `client.session.generate` spy that must stay uncalled, mirroring the real
    `{value,title}` select option shape and resolving the picked `option.value`
@@ -233,10 +247,14 @@ then:
    sentinels intact, and report `absent` on rerun.
 
 `checks.mjs opencode-tui` asserts step exits, layout/modes/import rewrite for
-`status.js` and `compose.js`, install/idempotence, drive output (registration,
-compose command keymap metadata, compose session.prompt dispatch/cancel/
-non-session/error/missing-prompt/fallback journeys, compose dialog suggestions
-model/ghost/Tab-accept journey, custom-dialog Tab/word/Esc/space/Enter journey, auto-open/toggle/route, styled header/divider/tone/name/
+`status.js`, `compose.js`, and `tui.js`, install/idempotence, drive output
+(registration in `sidebar.content` with no `session.panel`/`ui.panel.open`,
+compose command keymap metadata, host sidebar off/on restoring the board,
+`<leader>d` toggle off/on restoring the board, auto-show on session routes and
+route change, compose with the sidebar hidden, compose session.prompt
+dispatch/cancel/non-session/error/missing-prompt/fallback journeys, compose
+dialog suggestions model/ghost/Tab-accept journey, custom-dialog
+Tab/word/Esc/space/Enter journey, styled header/divider/tone/name/
 detail JSX props and theme colors, filtered/ordered wrapped blocks with blank
 separators and hanging indent, width re-wrap without content loss,
 missing-theme fallback, empty/malformed, watcher/session refresh, board modes),
@@ -251,8 +269,20 @@ and uninstall cleanup/idempotence.
 - Never run either installer against real `~/.config/opencode`; tests and
   drives use temp HOME/XDG targets only.
 - The fake TUI host exercises the real documented V2 TUI plugin contract
-  (`@opencode/plugin/tui` slot/keymap/router/panel context) but is not a live
-  OpenCode TUI process. `runtime.js` uses the Node fallback only because
+  (`@opencode/plugin/tui` slot/keymap/router/dialog/panel context) but is not a
+  live OpenCode TUI process. The host binary `/usr/lib/opencode/opencode` shows
+  `bi` at `184451378` rendering `sidebar.content` at `184452033` with input
+  `{sessionID}`, sidebar width `Rp=42` at `183864515`, the session layout
+  state machine `Ce` at `184460389` (`panel` when a plugin panel is open,
+  `sidebar` for the host sidebar, `terminal`, else none) and `pt` at
+  `184460501` for `session.sidebar.toggle` (default `<leader>b` at
+  `173367926`), which closes a plugin panel and toggles the sidebar; plugin
+  `ui.slot` accepts arbitrary one-placement claims at `183877700`/`183878700`
+  and has no plugin API to set sidebar visibility. Integrating as
+  `sidebar.content` makes `<leader>b` hide and restore the board naturally.
+- The fake TUI host injects an optional reactive `width` into the
+  `sidebar.content` render input to exercise re-wrap; the real host passes only
+  `{sessionID}` and the board defaults to the host sidebar width 42. `runtime.js` uses the Node fallback only because
   `solid-js`/`@opentui/solid` host modules are absent outside OpenCode.
   `suggest.js` dynamically imports the real `opentui:runtime-module:*`
   specifiers and stays off when they fail; Node tests/drive inject

@@ -434,6 +434,7 @@ function checkOpencodeTui() {
   const installedModes = readText(join(logDir, "opencode-tui-installed-modes.txt"));
   const installedStatus = readText(join(logDir, "opencode-tui-installed-status.js"));
   const installedCompose = readText(join(logDir, "opencode-tui-installed-compose.js"));
+  const installedTui = readText(join(logDir, "opencode-tui-installed-tui.js"));
   const driveLog = readText(join(logDir, "opencode-tui-drive.log"));
   const uninstallLog = readText(join(logDir, "opencode-tui-uninstall.log"));
   const uninstallIdemLog = readText(join(logDir, "opencode-tui-uninstall-idempotent.log"));
@@ -493,13 +494,14 @@ function checkOpencodeTui() {
   check(
     "opencode-tui.plugin.registration",
     /PLUGIN_ID opencode-project-status/.test(driveLog) &&
-      /SLOTS append=app,append=session\.panel/.test(driveLog) &&
+      /SLOTS append=app,append=sidebar\.content/.test(driveLog) &&
+      !/append=session\.panel/.test(driveLog) &&
       /KEYMAP mode=global command=opencode-project-status\.toggle bind=<leader>d palette=true/.test(
         driveLog,
       ) &&
       /MISSING_THEME_OK=true/.test(driveLog) &&
       /DRIVE_OK/.test(driveLog),
-    "installed TUI plugin registered session.panel/app slots and toggle keymap command through fake TUI host",
+    "installed TUI plugin registered sidebar.content/app slots and toggle keymap command through fake TUI host",
   );
   check(
     "opencode-tui.compose.command",
@@ -512,13 +514,25 @@ function checkOpencodeTui() {
     "compose command registered as a global palette keymap command with a distinct free keybind",
   );
   check(
-    "opencode-tui.panel.auto-open.toggle.route",
-    /^AUTO_OPEN_HOME=undefined$/m.test(driveLog) &&
-      /^PANEL_OPEN name=opencode-project-status\.board session=verify-session-1$/m.test(driveLog) &&
+    "opencode-tui.sidebar.integration",
+    /^AUTO_OPEN_HOME=\[\]$/m.test(driveLog) &&
+      /^SIDEBAR_AUTO_SHOW header="Project status · 9" session=verify-session-1$/m.test(driveLog) &&
+      /^HOST_SIDEBAR_OFF=hidden$/m.test(driveLog) &&
+      /^HOST_SIDEBAR_ON=restored$/m.test(driveLog) &&
       /^TOGGLE_CLOSE=closed$/m.test(driveLog) &&
       /^TOGGLE_OPEN=open$/m.test(driveLog) &&
-      /^ROUTE_PANEL_SESSION=verify-session-2$/m.test(driveLog),
-    "panel did not auto-open on home, auto-opened on session route, toggled close/open, and reopened on route change",
+      /^ROUTE_SIDEBAR_SESSION=verify-session-2$/m.test(driveLog) &&
+      /^COMPOSE_WITH_SIDEBAR_HIDDEN=true$/m.test(driveLog) &&
+      !/append=session\.panel/.test(driveLog),
+    "project board rendered in default sidebar content, auto-showed on session routes, returned after host <leader>b hide/show and <leader>d toggle, and compose worked with the sidebar hidden",
+  );
+  check(
+    "opencode-tui.sidebar.slot-source",
+    /append:\s*SIDEBAR_SLOT/.test(installedTui) &&
+      /SIDEBAR_SLOT\s*=\s*"sidebar\.content"/.test(installedTui) &&
+      !/session\.panel/.test(installedTui) &&
+      !/ui\.panel\.open/.test(installedTui),
+    "installed TUI plugin claims sidebar.content and never opens a custom session.panel",
   );
   const panelText = driveJson("PANEL_TEXT_JSON");
   const divider42 = "─".repeat(40);
@@ -732,8 +746,8 @@ function checkOpencodeTui() {
       narrowMatch &&
       Number(narrowMatch[1]) <= 10 &&
       /^REWIDEN_MATCH=true$/m.test(driveLog) &&
-      JSON.stringify(driveJson("OTHER_PANEL_TEXT_JSON")) === "[]",
-    "narrow width re-wrapped every row within content width with hanging indent and no truncation/content loss, widened back reactively, and another plugin's panel rendered nothing",
+      JSON.stringify(driveJson("NO_SESSION_TEXT_JSON")) === "[]",
+    "narrow width re-wrapped every row within content width with hanging indent and no truncation/content loss, widened back reactively, and no session id rendered nothing",
   );
   check(
     "opencode-tui.panel.empty.malformed",

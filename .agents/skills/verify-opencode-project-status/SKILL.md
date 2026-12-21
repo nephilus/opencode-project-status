@@ -1,6 +1,6 @@
 ---
 name: verify-opencode-project-status
-description: Drive the installed OpenCode V2 project status server plugin (project_status tool and /project-status command with Chief-session gating) through a fake OpenCode V2 host, drive the installed OpenCode V2 TUI project-status right-pane panel through a fake TUI host, and capture rendered terminal visual proof. Use when changing src/board.js, src/board-actions.js, opencode/plugin.js, opencode/install.mjs, opencode/tui/*, or opencode/install-tui.mjs.
+description: Drive the installed OpenCode V2 project status server plugin (project_status tool and /project-status command with Chief-session gating) through a fake OpenCode V2 host, drive the installed OpenCode V2 TUI project-status sidebar-content board through a fake TUI host, and capture rendered terminal visual proof. Use when changing src/board.js, src/board-actions.js, opencode/plugin.js, opencode/install.mjs, opencode/tui/*, or opencode/install-tui.mjs.
 ---
 
 # Verify opencode-project-status
@@ -11,9 +11,10 @@ verification skill drives the real installed artifacts in temp HOME/XDG state:
 fake V2 host loads the installed plugin and drives `project_status`,
 `/project-status`, Chief-session gating, and uninstall; and
 `opencode/install-tui.mjs` installs the separate OpenCode V2 TUI
-project-status panel plugin into its own `opencode-project-status` plugin
-directory, where a fake TUI host drives real `session.panel`/`app` slots,
-keymap toggle, auto-open, rendering/filtering, missing/malformed boards,
+project-status sidebar plugin into its own `opencode-project-status` plugin
+directory, where a fake TUI host drives real `sidebar.content`/`app` slots,
+host sidebar toggle + keymap board toggle, auto-show, rendering/filtering,
+missing/malformed boards,
 watcher/session refresh, and uninstall. No network, no real provider key, and
 no live `~/.config/opencode` access or writes outside the scratch directory and
 verification artifacts.
@@ -82,21 +83,25 @@ for structured assertions.
   `nextTask` session ids must be denied. Uninstall runs twice with unrelated
   OpenCode plus omp/Pi sentinel files present. Details in
   `features/opencode-board.md`.
-- `opencode-tui`: installs the separate OpenCode V2 TUI project-status panel
+- `opencode-tui`: installs the separate OpenCode V2 TUI project-status sidebar
   plugin into temp `HOME`/`XDG_CONFIG_HOME` at
   `<config>/plugins/opencode-project-status/{tui.js,status.js,compose.js,compose-dialog.js,runtime.js,board.js}`,
   re-runs install for idempotence, then `scripts/opencode-tui-drive.mjs` loads
   the installed `tui.js` default plugin with a fake TUI host (real `ui.slot`
-  placement validation, reactive `ui.router.current`, `ui.panel.open/close/current`,
-  `ui.toast`, `ui.dialog.select/prompt` capture stubs mirroring real
+  placement validation, reactive `ui.router.current`, host sidebar visibility
+  with the `<leader>b` sidebar toggle state machine plus an optional
+  `ui.panel` stub that must stay unused, `ui.toast`, `ui.dialog.select/prompt`
+  capture stubs mirroring real
   `{value,title}` option shape and `option.value` resolution,
   `client.session.prompt` capture stub plus a `client.session.generate` spy
   that must stay uncalled, `renderer.currentFocusedEditor` dialog editor,
   `ui.model.current`, `client.experimental.generate.text` suggestion stub,
   `keymap.layer`, real-shaped
   `context.theme` semantic tokens) and
-  drives `session.panel`/`app` slot registration, auto-open on session routes,
-  `<leader>d` toggle, `<leader>v` compose command (compose dialog prompt
+  drives `sidebar.content`/`app` slot registration (no `session.panel`),
+  auto-show on session routes, host `<leader>b` sidebar hide/show restoring
+  the board, `<leader>d` board toggle restoring the board, `<leader>v` compose
+  command (including with the host sidebar hidden; compose dialog prompt
   autosuggestions requesting the session model with row context and draft,
   ghost text at the cursor via the dialog tree or `app` overlay and modal
   keymap layer, Tab accept into the dialog editor, custom dialog word accept /
@@ -126,13 +131,13 @@ Under `verification/artifacts/<run-id>/`:
 - `verify/steps.tsv` — timestamp, step name, exit code, exact command for every subprocess.
 - `verify/assertions.log` — every PASS/FAIL assertion with a short detail.
 - `verify/opencode-*.log`, `verify/opencode-installed-files.txt`, `verify/opencode-board-after-*.json` — installed OpenCode server plugin fake-host runs, gating (including real-shaped `chief.json` ended/nextTask denial), command output, uninstall, and board snapshots; `opencode-real-runtime.log` plus `opencode-real-runtime-server.log` record the isolated real OpenCode runtime attempt (sandbox localhost bind denial in this environment).
-- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-compose.js` — installed OpenCode TUI project-status panel plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, Enter sends via `session.prompt`), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, auto-open/toggle, styled theme-aware header/count/divider, tone glyphs/colors, bold name/muted detail with hanging indent, filtered/ordered wrapped blocks with blank separators, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
+- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-status.js`, `verify/opencode-tui-installed-compose.js`, `verify/opencode-tui-installed-tui.js` — installed OpenCode TUI project-status sidebar plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, Enter sends via `session.prompt`), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, sidebar host toggle off/on + board toggle off/on/auto-show, styled theme-aware header/count/divider, tone glyphs/colors, bold name/muted detail with hanging indent, filtered/ordered wrapped blocks with blank separators, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
 - `verify/summary.txt` — rendered source text assembled from the logs.
 - `visual-proof/verify-drive.png` — rendered terminal proof of real output.
 - `visual-proof/index.md` — file description, capture command, timestamp, limits.
 
 Every check comes from the installed OpenCode server plugin loaded by the fake
-V2 host, the installed OpenCode TUI panel plugin loaded by the fake TUI host, or
+V2 host, the installed OpenCode TUI sidebar board plugin loaded by the fake TUI host, or
 the board file it wrote. The only simulated pieces are the OpenCode V2 server
 host shim (`scripts/opencode-drive.mjs`) and the OpenCode V2 TUI host shim
 (`scripts/opencode-tui-drive.mjs`, with `runtime.js` Node fallback primitives
@@ -169,18 +174,18 @@ when a feature fails.
 
 - `.agents/skills/verify-opencode-project-status/scripts/verify.sh` — entry point: `doctor`, `drive [feature ...]`, `all`, `cleanup`.
 - `.agents/skills/verify-opencode-project-status/scripts/opencode-drive.mjs` — fake OpenCode V2 server host shim: imports the installed plugin, registers through `ctx.tool.transform`/`ctx.command.transform`, and executes the tool/command with an isolated session id.
-- `.agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs` — fake OpenCode V2 TUI host shim: imports the installed TUI `tui.js` default plugin, validates real slot placement/context APIs, drives session-route auto-open/toggle, renders the panel contribution, tests filtering/wrapping/project-block spacing/narrow-width re-wrap/empty/malformed/refresh.
+- `.agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs` — fake OpenCode V2 TUI host shim: imports the installed TUI `tui.js` default plugin, validates real slot placement/context APIs, drives host `<leader>b` sidebar hide/show and session-route auto-show/`<leader>d` toggle, renders the `sidebar.content` contribution with host sidebar input, tests filtering/wrapping/project-block spacing/narrow-width re-wrap/empty/malformed/refresh, and runs compose with the sidebar hidden.
 - `.agents/skills/verify-opencode-project-status/scripts/checks.mjs` — parses logs/snapshots and writes `PASS`/`FAIL` assertions for `opencode`, `opencode-tui`, `visual-proof`.
 - `examples/board.example.json` — synthetic canonical board used by the command drive and `npm run example`.
 - `examples/chief-state-regression.example.json` — real-shaped `chief.json` with live `chief.sessionId` plus ended/nextTask/task-record session ids used by gating regression checks.
 - `opencode/plugin.js`, `opencode/install.mjs` — OpenCode V2 server board plugin source and temp-target install/uninstall layout.
-- `opencode/tui/{plugin.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js}`, `opencode/install-tui.mjs` — separate OpenCode V2 TUI project-status panel plugin source and temp-target install/uninstall layout.
+- `opencode/tui/{plugin.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js}`, `opencode/install-tui.mjs` — separate OpenCode V2 TUI project-status sidebar-content plugin source and temp-target install/uninstall layout.
 - Feature details live in `features/`: `opencode-board.md`, `opencode-project-status-tui.md`, `evidence-check.md`, with the map in `features/README.md`.
 
 ## Does not cover
 
 - Real OpenCode server runtime loading of the installed board plugin and live `~/.config/opencode` apply: verification loads the installed plugin through a fake V2 host in temp HOME/`XDG_*` and attempts an isolated real `opencode run`; in this sandbox it fails at localhost bind with `ServeError (cause: Error: permission denied 127.0.0.1:0)` and stderr `Standalone server exited before reporting readiness`. Actual OpenCode server startup/plugin discovery and live Moshi `chief.json` gating remain owner host steps, NOT VERIFIED.
-- Live OpenCode TUI runtime loading/render of the installed panel plugin, live compose prompt send, and live `~/.config/opencode` apply: verification loads the installed TUI plugin through a fake TUI host in temp HOME/`XDG_*` and exercises the real `session.panel`, `app` slot, reactive router/panel, keymap, dialog, and session.prompt plugin-API contracts with capture stubs; it does not launch an interactive TUI. Host panel selection is in-memory, so auto-open/persistence behavior is verified through the reactive app-slot effect/route contract rather than a live OpenCode window. Live TUI discovery, renderer layout, live TUI dialog rendering, live compose prompt send (verified by the owner after reinstall; still fake-host only in this repo), and owner host apply remain NOT VERIFIED here.
+- Live OpenCode TUI runtime loading/render of the installed sidebar-content plugin, live compose prompt send, and live `~/.config/opencode` apply: verification loads the installed TUI plugin through a fake TUI host in temp HOME/`XDG_*` and exercises the real `sidebar.content`, `app` slot, reactive router, keymap, dialog, and session.prompt plugin-API contracts with capture stubs; it does not launch an interactive TUI. Host sidebar visibility and panel selection are in-memory, so host `<leader>b` hide/show and board auto-show behavior are verified through the reactive app-slot effect/route contract and fake host state machine rather than a live OpenCode window. Live TUI discovery, renderer layout, live TUI dialog rendering, live compose prompt send (verified by the owner after reinstall; still fake-host only in this repo), and owner host apply remain NOT VERIFIED here.
 - Package-manager installation and network access.
 - The omp extension, Pi migration CLI, and Chief pilot: those live in `nephilus/omp-project-status` and are not part of this repo.
 - Concurrent-writer locking: the store is atomic replace but single-writer/last-write-wins by design.

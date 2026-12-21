@@ -2,7 +2,7 @@
 
 OpenCode-only project status board integration: an OpenCode V2 server plugin
 (`project_status` tool and `/project-status` command), an OpenCode V2 TUI
-right-pane panel plugin, and their install/uninstall scripts.
+sidebar-content plugin, and their install/uninstall scripts.
 
 This repo was split from `nephilus/omp-project-status` and is maintained
 separately. The omp extension, Pi migration CLI, and Chief pilot live in
@@ -14,10 +14,11 @@ not import from `omp-project-status`.
 - Server plugin `opencode/plugin.js` registers the `project_status` tool
   (`list`, `upsert`, `delete`) and the `/project-status` command, gated to the
   current Chief session.
-- TUI plugin `opencode/tui/` shows ongoing board rows in the OpenCode right
-  session pane with theme-aware styling, auto-open on session routes, a toggle
-  keybinding, and a separate keyboard composer dialog that dispatches a chosen
-  row plus typed input to the active session.
+- TUI plugin `opencode/tui/` shows ongoing board rows inside the host's default
+  right sidebar (`sidebar.content` slot) with theme-aware styling, auto-show on
+  session routes, the host `<leader>b` sidebar toggle plus a `<leader>d` board
+  toggle, and a separate keyboard composer dialog that dispatches a chosen row
+  plus typed input to the active session.
 - Dependency-free Node.js (>= 22), MIT licensed.
 
 ## Quick start
@@ -122,11 +123,11 @@ whose content matches the installed plugin/helper, removes empty helper
 directories it leaves behind, is idempotent (`absent` on rerun), and leaves
 unrelated OpenCode files untouched.
 
-## TUI panel plugin: `opencode-project-status`
+## TUI sidebar plugin: `opencode-project-status`
 
 `opencode/tui/{plugin.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js}` is an
 OpenCode V2 TUI plugin installed into its own directory by
-`opencode/install-tui.mjs` (it never touches the server plugin files above). The panel rendering is read-only;
+`opencode/install-tui.mjs` (it never touches the server plugin files above). The board rendering is read-only;
 the separate compose command records `metadata.lastDispatch` on the row after a
 successful dispatch:
 
@@ -146,16 +147,22 @@ files and empty dirs.
 
 Behavior:
 
-- **Panel and auto-open** — registers the `session.panel` contribution
-  `opencode-project-status.board` and an `app` slot effect that opens the panel
-  on session routes. Manually closing it stays closed on that route until the
-  next session route change or toggle.
+- **Sidebar content and auto-show** — registers the `sidebar.content`
+  contribution, so the project board is part of the host's default right
+  sidebar (width 42) rather than a custom `session.panel`. The host's own
+  `<leader>b` (`session.sidebar.toggle`) now hides and restores the sidebar with
+  the project board inside it; hiding the sidebar and showing it again brings
+  the board back. An `app` slot effect resets the plugin's collapsed state on
+  session routes so the board auto-shows when entering or changing sessions.
+  No `ui.panel.open` or `session.panel` claim is used.
 - **Toggle** — global keymap command `opencode-project-status.toggle`
-  (palette: **Toggle project status panel**), bound to `<leader>d`. Non-session
+  (palette: **Toggle project status board**), bound to `<leader>d`, collapses
+  and restores the project board inside the sidebar without touching the host
+  sidebar state; pressing it twice never leaves a dead state. Non-session
   routes show an info toast.
 - **Compose** — global keymap command `opencode-project-status.compose`
   (palette: **Compose from project status**, group `Project`), bound to
-  `<leader>v` (`<leader>d` is the panel toggle and `<leader>p` is already the
+  `<leader>v` (`<leader>d` is the board toggle and `<leader>p` is already the
   host media binding; `<leader>v` is free in OpenCode v2.5.1 defaults). Running
   it on a session route picks a visible board row: pass a row id (`#2` or `2`)
   or unique subject prefix as the command argument, otherwise the plugin opens
@@ -214,15 +221,15 @@ Behavior:
   `●` active, `○` neutral), with the name before the first `:` bold and detail
   muted, two-column hanging indent on wrapped continuation lines, and one blank
   line between blocks. Rows with status `deleted`/`archived` (or metadata flags)
-  are omitted. Words wrap to panel content width without `…` truncation; width
+  are omitted. Words wrap to sidebar content width (42 columns default) without `…` truncation; width
   changes re-wrap reactively. Missing/empty/deleted-only boards show
   `No active rows.`; malformed boards show `Project status unavailable` and a
   safe detail line without throwing. All colors come from `context.theme`
   semantic tokens; missing/partial themes omit colors and keep glyph/bold
   hierarchy.
 - **Refresh** — watches the resolved board directory with debounce plus poll
-  fallback and re-reads on reactive `panel.sessionID` changes. Read-only: no
-  board writes, no change to Chief-session gating.
+  fallback and re-reads on reactive `sidebar.content` input `sessionID`
+  changes. Read-only: no board writes, no change to Chief-session gating.
 
 ## State format
 
