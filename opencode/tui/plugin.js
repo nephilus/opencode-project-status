@@ -166,22 +166,32 @@ export function createTuiPlugin(options = {}) {
                 children: model.divider,
               }),
             ];
-            if (model.blocks.length > 0 || model.messages.length > 0) {
+            if (model.groups.length > 0 || model.messages.length > 0) {
               lines.push(jsx("text", { children: "" }));
-              if (model.blocks.length > 0) {
-                model.blocks.forEach((block, index) => {
-                  if (index > 0) lines.push(jsx("text", { children: "" }));
-                  for (const line of block.lines) {
+              if (model.groups.length > 0) {
+                model.groups.forEach((group, groupIndex) => {
+                  if (groupIndex > 0) lines.push(jsx("text", { children: "" }));
+                  for (const headingLine of group.headingLines) {
                     lines.push(
                       jsx("text", {
-                        children: renderSegments(
-                          line.segments,
-                          palette,
-                          block.tone,
-                          jsx,
-                        ),
+                        ...fgProps(palette.name),
+                        children: jsx("b", { children: headingLine }),
                       }),
                     );
+                  }
+                  for (const block of group.blocks) {
+                    for (const line of block.lines) {
+                      lines.push(
+                        jsx("text", {
+                          children: renderSegments(
+                            line.segments,
+                            palette,
+                            block.tone,
+                            jsx,
+                          ),
+                        }),
+                      );
+                    }
                   }
                 });
               } else {

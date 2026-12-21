@@ -778,7 +778,9 @@ test("TUI plugin registers sidebar.content/app slots and keymap toggle, auto-sho
     };
     const autoShown = collectText(renderSidebar(host, sidebarInput));
     assert.equal(autoShown[0], "Project status · 1");
-    assert.ok(autoShown.includes("! alpha: pending"));
+    assert.ok(autoShown.includes("Dev Tooling"));
+    assert.ok(autoShown.includes("! #1 alpha"));
+    assert.ok(autoShown.includes("  pending"));
 
     // <leader>d hides the project board, and pressing it again brings it back.
     command.run();
@@ -802,7 +804,8 @@ test("TUI plugin registers sidebar.content/app slots and keymap toggle, auto-sho
     host.setRoute({ type: "session", sessionID: "ses-two" });
     const nextRoute = collectText(renderSidebar(host, sidebarInput));
     assert.equal(nextRoute[0], "Project status · 1");
-    assert.ok(nextRoute.includes("! alpha: pending"));
+    assert.ok(nextRoute.includes("! #1 alpha"));
+    assert.ok(nextRoute.includes("  pending"));
 
     // The exported helpers match the command behavior.
     assert.equal(toggleProjectStatusBoard(host.ctx), true);
@@ -814,7 +817,7 @@ test("TUI plugin registers sidebar.content/app slots and keymap toggle, auto-sho
   }
 });
 
-test("TUI panel renders visible rows in board order with wrapping, blank blocks, and safe empty/malformed boards", async () => {
+test("TUI panel renders visible rows in ordered categories with no per-row blank spacer and safe empty/malformed boards", async () => {
   const { tmp, env } = tempEnv();
   try {
     seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
@@ -823,6 +826,7 @@ test("TUI panel renders visible rows in board order with wrapping, blank blocks,
       { id: 3, subject: "gamma: active\ncontinued", status: "active" },
       { id: 4, subject: "delta: archived", status: "archived" },
       { id: 5, subject: "epsilon: blocked", status: "blocked" },
+      { id: 6, subject: "Reminders: active", status: "active" },
     ]);
     const plugin = createTuiPlugin({ env, watch: false });
     const host = fakeTuiHost({ type: "session", sessionID: "ses-one" });
@@ -842,11 +846,13 @@ test("TUI panel renders visible rows in board order with wrapping, blank blocks,
       "Project status · 3",
       DIVIDER_40,
       "",
-      "! alpha: pending",
-      "",
-      "● gamma: active continued",
-      "",
-      "✗ epsilon: blocked",
+      "Dev Tooling",
+      "! #1 alpha",
+      "  pending",
+      "● #3 gamma",
+      "  active continued",
+      "✗ #5 epsilon",
+      "  blocked",
     ]);
     assert.ok(wide.every((line) => !line.includes("\n") && !line.includes("\t")));
     assert.ok(wide.every((line) => line === line.trimEnd()));
@@ -855,6 +861,7 @@ test("TUI panel renders visible rows in board order with wrapping, blank blocks,
     assert.equal(wide[2], "");
     assert.notEqual(wide.at(-1), "");
     assert.ok(!wide.some((line, index) => line === "" && wide[index + 1] === ""));
+    assert.ok(!wide.some((line) => /Reminders|deleted|archived/.test(line)));
 
     // Width changes are read reactively and re-wrap rows without truncating them.
     host.setWidth(12);
@@ -863,30 +870,39 @@ test("TUI panel renders visible rows in board order with wrapping, blank blocks,
       "Project s…",
       DIVIDER_10,
       "",
-      "! alpha:",
+      "Dev",
+      "Tooling",
+      "! #1 alpha",
       "  pending",
-      "",
-      "● gamma:",
+      "● #3 gamma",
       "  active",
       "  continue",
       "  d",
-      "",
-      "✗ epsilon:",
+      "✗ #5",
+      "  epsilon",
       "  blocked",
     ]);
     assert.ok(narrow.every((line) => Array.from(line).length <= contentWidth(12)));
     assert.ok(narrow.every((line) => line === line.trimEnd()));
-    const narrowBlocks = narrow.slice(3).join("\n").split("\n\n");
-    assert.equal(narrowBlocks.length, 3);
+    const narrowBody = narrow.slice(3);
+    const rowStarts = narrowBody
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => /^[✓!✗●○] /.test(line));
+    assert.equal(rowStarts.length, 3);
     assert.deepEqual(
-      narrowBlocks.map((block) => stripRowPrefix(block.split("\n")).replace(/\s+/g, "")),
-      ["alpha:pending", "gamma:activecontinued", "epsilon:blocked"],
+      rowStarts.map(({ index }, position) => {
+        const end = rowStarts[position + 1]?.index ?? narrowBody.length;
+        return stripRowPrefix(narrowBody.slice(index, end)).replace(/\s+/g, "");
+      }),
+      ["#1alphapending", "#3gammaactivecontinued", "#5epsilonblocked"],
     );
-    const narrowBody = narrow.slice(3).filter((line) => line !== "");
+    assert.ok(!narrowBody.includes(""));
     assert.ok(narrowBody.every((line) => !line.endsWith("…")));
+    const narrowHeadings = new Set(["Dev", "Tooling"]);
     assert.ok(
       narrowBody.every(
         (line) =>
+          narrowHeadings.has(line) ||
           line.startsWith("! ") ||
           line.startsWith("● ") ||
           line.startsWith("✗ ") ||
@@ -965,12 +981,15 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
       "Project status · 3",
       DIVIDER_40,
       "",
-      "✓ Portstamp: idle; main 34c42bc; PR #16",
-      "  merged; verifier PASS;",
+      "Apps",
+      "✓ #1 Portstamp",
+      "  idle; main 34c42bc; PR #16 merged;",
+      "  verifier PASS;",
       "",
-      "! Beta: pending follow-up",
-      "",
-      "✗ token:",
+      "Dev Tooling",
+      "! #2 Beta",
+      "  pending follow-up",
+      "✗ #3 token",
       "  0123456789abcdefghijklmnopqrstuvwxyzAB",
       "  CDEFGHIJKLMNOPQRSTUVWXYZ tail",
     ]);
@@ -981,6 +1000,8 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
     assert.equal(wide[2], "");
     assert.equal(wide.at(-1), "  CDEFGHIJKLMNOPQRSTUVWXYZ tail");
 
+    const subjectContent = (subject, id) =>
+      `#${id}${subject.replace(/:/g, "").replace(/\s+/g, "")}`;
     for (const width of [12, 3, 80]) {
       host.setWidth(width);
       const lines = collectText(root);
@@ -994,21 +1015,40 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
       assert.notEqual(lines.at(-1), "");
       assert.ok(!lines.some((line, index) => line === "" && lines[index + 1] === ""));
       assert.ok(!lines.slice(3).some((line) => line.endsWith("…")));
-      const blocks = lines.slice(3).join("\n").split("\n\n");
-      assert.equal(blocks.length, 3, `expected three project blocks at width ${width}`);
+      const body = lines.slice(3);
+      const rowBlocks = [];
+      for (const line of body) {
+        if (/^[✓!✗●○] /.test(line)) rowBlocks.push([line]);
+        else if (line.startsWith("  ") && rowBlocks.length > 0) rowBlocks.at(-1).push(line);
+      }
+      assert.equal(rowBlocks.length, 3, `expected three project rows at width ${width}`);
       assert.deepEqual(
-        blocks.map((block) => stripRowPrefix(block.split("\n")).replace(/\s+/g, "")),
-        subjects.map((subject) => subject.replace(/\s+/g, "")),
+        rowBlocks.map((block) => stripRowPrefix(block).replace(/\s+/g, "")),
+        subjects.map((subject, index) => subjectContent(subject, index + 1)),
+      );
+      assert.equal(
+        body.filter((line) => line === "").length,
+        1,
+        `expected only the category group separator blank at width ${width}`,
       );
     }
 
     host.setWidth(12);
     const narrow = collectText(root);
-    const narrowBlocks = narrow.slice(3).join("\n").split("\n\n");
-    assert.ok(narrowBlocks[0].includes("\n"), "long subject did not wrap at narrow width");
+    const narrowBody = narrow.slice(3);
+    const narrowRowStarts = narrowBody
+      .map((line, index) => ({ line, index }))
+      .filter(({ line }) => /^[✓!✗●○] /.test(line));
+    const firstStart = narrowRowStarts[0].index;
+    let firstEnd = firstStart + 1;
+    while (firstEnd < narrowBody.length && narrowBody[firstEnd].startsWith("  ")) {
+      firstEnd += 1;
+    }
+    const narrowFirstRow = narrowBody.slice(firstStart, firstEnd);
+    assert.ok(narrowFirstRow.length > 2, "long subject did not wrap at narrow width");
     assert.equal(
-      stripRowPrefix(narrowBlocks[0].split("\n")).replace(/\s+/g, ""),
-      subjects[0].replace(/\s+/g, ""),
+      stripRowPrefix(narrowFirstRow).replace(/\s+/g, ""),
+      subjectContent(subjects[0], 1),
     );
 
     host.setWidth(80);
@@ -1017,11 +1057,15 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
       "Project status · 3",
       "─".repeat(78),
       "",
-      `✓ ${subjects[0]}`,
+      "Apps",
+      "✓ #1 Portstamp",
+      "  idle; main 34c42bc; PR #16 merged; verifier PASS;",
       "",
-      `! ${subjects[1]}`,
-      "",
-      `✗ ${subjects[2]}`,
+      "Dev Tooling",
+      "! #2 Beta",
+      "  pending follow-up",
+      "✗ #3 token",
+      `  ${subjects[2].split(": ")[1]}`,
     ]);
 
     host.setWidth(42);
@@ -1050,7 +1094,9 @@ test("TUI panel refreshes on board file changes and on session route/session cha
       "Project status · 1",
       DIVIDER_40,
       "",
-      "! reactive: first state",
+      "Dev Tooling",
+      "! #1 reactive",
+      "  first state",
     ]);
 
     seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
@@ -1058,14 +1104,16 @@ test("TUI panel refreshes on board file changes and on session route/session cha
       { id: 2, subject: "reactive: added row", status: "pending" },
       { id: 3, subject: "reactive: deleted row", status: "deleted" },
     ]);
-    await waitFor(() => collectText(watchedRoot).includes("● reactive: second state"));
+    await waitFor(() => collectText(watchedRoot).includes("● #1 reactive"));
     assert.deepEqual(collectText(watchedRoot), [
       "Project status · 2",
       DIVIDER_40,
       "",
-      "● reactive: second state",
-      "",
-      "! reactive: added row",
+      "Dev Tooling",
+      "● #1 reactive",
+      "  second state",
+      "! #2 reactive",
+      "  added row",
     ]);
 
     // With the file watcher disabled, changing the panel's sessionID still re-reads the board.
@@ -1086,7 +1134,9 @@ test("TUI panel refreshes on board file changes and on session route/session cha
       "Project status · 1",
       DIVIDER_40,
       "",
-      "! session: before",
+      "Dev Tooling",
+      "! #1 session",
+      "  before",
     ]);
 
     seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
@@ -1097,14 +1147,16 @@ test("TUI panel refreshes on board file changes and on session route/session cha
       "Project status · 1",
       DIVIDER_40,
       "",
-      "! session: after",
+      "Dev Tooling",
+      "! #1 session",
+      "  after",
     ]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
 
-test("TUI panel renders real JSX tree styling from host theme tokens for header, glyphs, names, details, and divider", async () => {
+test("TUI panel renders real JSX tree styling from host theme tokens for header, categories, glyphs, names, details, and divider", async () => {
   const { tmp, env } = tempEnv();
   try {
     seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
@@ -1119,6 +1171,8 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
       { id: 5, subject: "Injection Sentinel: PASS/merged/green", status: "active" },
       { id: 6, subject: "Chief runtime: merged+live", status: "active" },
       { id: 7, subject: "plain: subject", status: "watching" },
+      { id: 8, subject: "goalie: running", status: "active" },
+      { id: 9, subject: "build: failing tests", status: "active" },
     ]);
     const plugin = createTuiPlugin({ env, watch: false });
     const host = fakeTuiHost({ type: "session", sessionID: "ses-style" });
@@ -1141,20 +1195,52 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
     assert.deepEqual(collectText(texts[2]), [""]);
 
     const lines = collectText(root);
-    assert.deepEqual(lines.slice(3).filter((line) => line !== ""), [
-      "✓ Portstamp: idle; main 34c42bc; PR #16",
-      "  merged; verifier PASS; CI green",
-      "! pstack-setup: awaits approval",
-      "● Reminders: active",
-      "! Dctlab: blockers parked",
-      "✓ Injection Sentinel: PASS/merged/green",
-      "✓ Chief runtime: merged+live",
-      "○ plain: subject",
+    assert.deepEqual(lines, [
+      "Project status · 7",
+      DIVIDER_40,
+      "",
+      "Apps",
+      "✓ #1 Portstamp",
+      "  idle; main 34c42bc; PR #16 merged;",
+      "  verifier PASS; CI green",
+      "● #8 goalie",
+      "  running",
+      "",
+      "Homelab",
+      "! #4 Dctlab",
+      "  blockers parked",
+      "",
+      "Dev Tooling",
+      "! #2 pstack-setup",
+      "  awaits approval",
+      "✓ #5 Injection Sentinel",
+      "  PASS/merged/green",
+      "○ #7 plain",
+      "  subject",
+      "✗ #9 build",
+      "  failing tests",
     ]);
+    assert.ok(!lines.some((line) => /Reminders|Chief runtime/.test(line)));
 
-    const portstampLine = texts[3];
+    const appsHeading = texts[3];
+    assert.equal(appsHeading.props.fg, TEST_THEME.text.base);
+    assert.equal(appsHeading.props.children.type, "b");
+    assert.equal(appsHeading.props.children.props.children, "Apps");
+    for (const heading of ["Homelab", "Dev Tooling"]) {
+      const headingNode = texts.find((node) => collectText(node).join("") === heading);
+      assert.ok(headingNode, `missing category heading ${heading}`);
+      assert.equal(headingNode.props.fg, TEST_THEME.text.base);
+      assert.equal(headingNode.props.children.type, "b");
+      assert.equal(headingNode.props.children.props.children, heading);
+    }
+
+    const lineNode = (text) => {
+      const node = texts.find((item) => collectText(item).join("") === text);
+      assert.ok(node, `missing styled line ${text}`);
+      return node;
+    };
+    const portstampLine = lineNode("✓ #1 Portstamp");
     const portstampChildren = portstampLine.props.children;
-    assert.equal(portstampLine.type, "text");
     assert.equal(portstampChildren[0].type, "span");
     assert.equal(portstampChildren[0].props.style.fg, TEST_THEME.text.feedback.success.base);
     assert.equal(portstampChildren[0].props.children.type, "b");
@@ -1163,27 +1249,26 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
     assert.equal(portstampChildren[2].type, "span");
     assert.equal(portstampChildren[2].props.style.fg, TEST_THEME.text.base);
     assert.equal(portstampChildren[2].props.children.type, "b");
-    assert.equal(portstampChildren[2].props.children.props.children, "Portstamp:");
-    assert.equal(portstampChildren[3].type, "span");
-    assert.equal(portstampChildren[3].props.style.fg, TEST_THEME.text.muted);
-    assert.equal(portstampChildren[3].props.children, " idle; main 34c42bc; PR #16");
+    assert.equal(portstampChildren[2].props.children.props.children, "#1 Portstamp");
 
-    const continuation = texts[4];
+    const detail = lineNode("  idle; main 34c42bc; PR #16 merged;");
+    assert.equal(detail.props.children[0], "  ");
+    assert.equal(detail.props.children[1].props.style.fg, TEST_THEME.text.muted);
+    assert.equal(detail.props.children[1].props.children, "idle; main 34c42bc; PR #16 merged;");
+    const continuation = lineNode("  verifier PASS; CI green");
     assert.equal(continuation.props.children[0], "  ");
     assert.equal(continuation.props.children[1].props.style.fg, TEST_THEME.text.muted);
-    assert.equal(continuation.props.children[1].props.children, "merged; verifier PASS; CI green");
+    assert.equal(continuation.props.children[1].props.children, "verifier PASS; CI green");
 
-    const bySubject = (prefix) => {
-      const index = texts.findIndex((node) => collectText(node).join("").startsWith(prefix));
-      assert.ok(index >= 0, `missing styled line ${prefix}`);
-      return texts[index].props.children[0];
+    const glyphFg = (text) => {
+      const node = lineNode(text);
+      return node.props.children[0].props.style.fg;
     };
-    assert.equal(bySubject("! pstack-setup").props.style.fg, TEST_THEME.text.feedback.warning.base);
-    assert.equal(bySubject("● Reminders").props.style.fg, TEST_THEME.hue.cyan[200]);
-    assert.equal(bySubject("! Dctlab").props.style.fg, TEST_THEME.text.feedback.warning.base);
-    assert.equal(bySubject("✓ Injection").props.style.fg, TEST_THEME.text.feedback.success.base);
-    assert.equal(bySubject("✓ Chief").props.style.fg, TEST_THEME.text.feedback.success.base);
-    assert.equal(bySubject("○ plain").props.style.fg, TEST_THEME.text.muted);
+    assert.equal(glyphFg("! #2 pstack-setup"), TEST_THEME.text.feedback.warning.base);
+    assert.equal(glyphFg("● #8 goalie"), TEST_THEME.hue.cyan[200]);
+    assert.equal(glyphFg("✓ #5 Injection Sentinel"), TEST_THEME.text.feedback.success.base);
+    assert.equal(glyphFg("✗ #9 build"), TEST_THEME.text.feedback.error.base);
+    assert.equal(glyphFg("○ #7 plain"), TEST_THEME.text.muted);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -1205,17 +1290,26 @@ test("TUI panel falls back to readable unstyled host defaults when theme tokens 
         width: 42,
       });
       const lines = collectText(root);
-      assert.equal(lines[0], "Project status · 2");
-      assert.equal(lines[1], DIVIDER_40);
-      assert.equal(lines[2], "");
-      assert.equal(lines[3], "✓ Portstamp: merged; verifier PASS");
-      assert.equal(lines[4], "");
-      assert.equal(lines[5], "! Dctlab: blockers parked");
+      assert.deepEqual(lines, [
+        "Project status · 2",
+        DIVIDER_40,
+        "",
+        "Apps",
+        "✓ #1 Portstamp",
+        "  merged; verifier PASS",
+        "",
+        "Homelab",
+        "! #2 Dctlab",
+        "  blockers parked",
+      ]);
       assert.deepEqual(collectColors(root), []);
       const boldNodes = collectNodes(root).filter((node) => node.type === "b");
-      assert.ok(boldNodes.length >= 3);
+      assert.ok(boldNodes.length >= 5);
       assert.ok(boldNodes.some((node) => node.props.children === "Project status · 2"));
-      assert.ok(boldNodes.some((node) => node.props.children === "Portstamp:"));
+      assert.ok(boldNodes.some((node) => node.props.children === "Apps"));
+      assert.ok(boldNodes.some((node) => node.props.children === "#1 Portstamp"));
+      assert.ok(boldNodes.some((node) => node.props.children === "Homelab"));
+      assert.ok(boldNodes.some((node) => node.props.children === "#2 Dctlab"));
     }
   } finally {
     rmSync(tmp, { recursive: true, force: true });

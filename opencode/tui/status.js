@@ -10,6 +10,22 @@ export const EMPTY_MESSAGE = "No active rows.";
 export const UNAVAILABLE_MESSAGE = "Project status unavailable";
 export const PANEL_TITLE = "Project status";
 export const HANGING_INDENT = "  ";
+export const DEFAULT_CATEGORY = "Dev Tooling";
+export const CATEGORIES = Object.freeze([
+  Object.freeze({
+    title: "Apps",
+    projects: Object.freeze(["portstamp", "portstamp bootc", "goalie"]),
+  }),
+  Object.freeze({
+    title: "Homelab",
+    projects: Object.freeze(["dctlab"]),
+  }),
+  Object.freeze({
+    title: DEFAULT_CATEGORY,
+    projects: Object.freeze([]),
+  }),
+]);
+const OPERATIONS_PROJECT_KEYS = new Set(["reminders", "chief runtime"]);
 export const TONE_ORDER = Object.freeze(["error", "warning", "success", "active", "neutral"]);
 export const TONE_GLYPHS = Object.freeze({
   error: "✗",
@@ -30,10 +46,47 @@ function nonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function normalizeProjectKey(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, " ")
+    .trim();
+}
+
 /**
- * A row is shown when it is still an ongoing project row. Deleted and archived
- * rows (by status or metadata flag) are omitted; all other statuses, including
- * pending, active, blocked, and custom names, remain visible in board order.
+ * Operations rows are runtime/reminder rows, not project rows. They are hidden
+ * by metadata.kind === "operations" or by a known operations project name.
+ */
+export function isOperationsRow(row) {
+  if (row === null || typeof row !== "object" || Array.isArray(row)) return false;
+  if (row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)) {
+    const kind = typeof row.metadata.kind === "string" ? row.metadata.kind.trim().toLowerCase() : "";
+    if (kind === "operations") return true;
+  }
+  const name = parseProjectSubject(row.subject).name;
+  return OPERATIONS_PROJECT_KEYS.has(normalizeProjectKey(name));
+}
+
+/**
+ * Classifies a row into one of the ordered CATEGORIES by its project name
+ * (the subject before the first colon), ignoring case and treating `-`, `_`,
+ * and spaces as equivalent. Rows that match no named category fall into the
+ * default Dev Tooling bucket.
+ */
+export function categoryForRow(row) {
+  const key = normalizeProjectKey(parseProjectSubject(row?.subject).name);
+  for (const category of CATEGORIES) {
+    if (category.projects.includes(key)) return category.title;
+  }
+  return DEFAULT_CATEGORY;
+}
+
+/**
+ * A row is shown when it is still an ongoing project row. Deleted, archived,
+ * and operations rows (by status, metadata flag/kind, or known operations
+ * subject) are omitted; all other statuses, including pending, active,
+ * blocked, and custom names, remain visible in board order.
  */
 export function isDisplayableRow(row) {
   if (row === null || typeof row !== "object" || Array.isArray(row)) return false;
@@ -42,6 +95,7 @@ export function isDisplayableRow(row) {
   if (row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)) {
     if (row.metadata.deleted === true || row.metadata.archived === true) return false;
   }
+  if (isOperationsRow(row)) return false;
   return true;
 }
 
@@ -188,42 +242,43 @@ function buildRowBlock(row, maxWidth) {
   const glyph = TONE_GLYPHS[tone];
   const parsed = parseProjectSubject(subject);
   const bodyWidth = Math.max(1, maxWidth - 2);
-  const wrapped = wrapLine(parsed.displayText, bodyWidth);
-  if (wrapped.length === 0) return null;
-  const characters = Array.from(parsed.displayText);
-  const nameLength = parsed.detail
-    ? Array.from(parsed.name).length + 1
-    : Array.from(parsed.name).length;
-  let cursor = 0;
-  const lines = wrapped.map((wrappedLine, index) => {
-    const lineCharacters = Array.from(wrappedLine);
-    while (cursor < characters.length && characters[cursor] === " ") cursor += 1;
-    const offset = cursor;
-    cursor += lineCharacters.length;
-    const nameCount = Math.max(0, Math.min(lineCharacters.length, nameLength - offset));
-    const nameText = lineCharacters.slice(0, nameCount).join("");
-    const detailText = lineCharacters.slice(nameCount).join("");
+  const nameText = `#${row?.id} ${parsed.name}`;
+  const nameLines = wrapLine(nameText, bodyWidth);
+  if (nameLines.length === 0) return null;
+  const detailLines = parsed.detail ? wrapLine(parsed.detail, bodyWidth) : [];
+  const lines = [];
+  nameLines.forEach((wrappedLine, index) => {
     const segments = [];
     if (index === 0) {
       segments.push({ role: "glyph", text: glyph }, { role: "space", text: " " });
     } else {
       segments.push({ role: "indent", text: HANGING_INDENT });
     }
-    if (nameText) segments.push({ role: "name", text: nameText });
-    if (detailText) segments.push({ role: "detail", text: detailText });
-    return {
+    if (wrappedLine) segments.push({ role: "name", text: wrappedLine });
+    lines.push({
       text: `${index === 0 ? `${glyph} ` : HANGING_INDENT}${wrappedLine}`,
       segments,
-    };
+    });
   });
+  for (const wrappedLine of detailLines) {
+    lines.push({
+      text: `${HANGING_INDENT}${wrappedLine}`,
+      segments: [
+        { role: "indent", text: HANGING_INDENT },
+        { role: "detail", text: wrappedLine },
+      ],
+    });
+  }
   return {
     id: row?.id,
     subject,
     status: row?.status,
+    category: categoryForRow(row),
     tone,
     glyph,
     name: parsed.name,
     detail: parsed.detail,
+    nameText,
     lines,
   };
 }
@@ -395,27 +450,37 @@ export function sameSnapshot(left, right) {
 }
 
 /**
- * Structured panel model: styled header/divider plus project blocks whose
- * lines carry semantic segment roles (glyph/name/detail) and a two-column
- * hanging indent under the project name. Empty and error views stay wrapped
- * so no content is truncated away.
+ * Structured panel model: styled header/divider plus categories in fixed
+ * order (Apps, Homelab, Dev Tooling). Each group carries wrapped heading
+ * lines and project blocks whose lines carry semantic segment roles
+ * (glyph/name/detail). The name line is `#<id> <name>` in bold base text;
+ * detail lines are grey data fields under a two-column hanging indent. Empty
+ * and error views stay wrapped so no content is truncated away.
  */
 export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
   const maxWidth = contentWidth(width);
   const safeSnapshot = snapshot && typeof snapshot === "object" ? snapshot : null;
-  const rows =
+  const candidateRows =
     safeSnapshot?.kind === "rows" && Array.isArray(safeSnapshot.rows)
-      ? safeSnapshot.rows
+      ? safeSnapshot.rows.filter((row) => !isOperationsRow(row))
       : [];
-  const header = truncateLine(`${PANEL_TITLE} · ${rows.length}`, maxWidth);
-  const divider = "─".repeat(maxWidth);
-  const blocks = [];
-  for (const row of rows) {
+  const byCategory = new Map(CATEGORIES.map((category) => [category.title, []]));
+  let count = 0;
+  for (const row of candidateRows) {
     const block = buildRowBlock(row, maxWidth);
-    if (block) blocks.push(block);
+    if (!block) continue;
+    byCategory.get(block.category).push(block);
+    count += 1;
   }
+  const header = truncateLine(`${PANEL_TITLE} · ${count}`, maxWidth);
+  const divider = "─".repeat(maxWidth);
+  const groups = CATEGORIES.map((category) => ({
+    title: category.title,
+    headingLines: wrapLine(category.title, maxWidth),
+    blocks: byCategory.get(category.title),
+  })).filter((group) => group.blocks.length > 0);
   const messages = [];
-  if (blocks.length === 0) {
+  if (count === 0) {
     if (safeSnapshot?.kind === "rows") {
       messages.push(...wrapLine(EMPTY_MESSAGE, maxWidth).map((text) => ({ role: "muted", text })));
     } else if (safeSnapshot?.kind === "empty") {
@@ -443,21 +508,24 @@ export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
       );
     }
   }
-  return { width: maxWidth, header, divider, count: rows.length, blocks, messages };
+  return { width: maxWidth, header, divider, count, groups, messages };
 }
 
 /**
- * Plain body lines for a snapshot (no header/divider): each project block has
- * a tone glyph/marker, inline name and detail, a two-column hanging indent on
- * continuation lines, and one blank line between blocks.
+ * Plain body lines for a snapshot (no header/divider): category headings and
+ * project blocks with no per-row blank spacer, and one blank line only
+ * between category groups.
  */
 export function statusLines(snapshot, width = DEFAULT_PANEL_WIDTH) {
   const model = buildPanelModel(snapshot, width);
   const lines = [];
-  if (model.blocks.length > 0) {
-    model.blocks.forEach((block, index) => {
-      if (index > 0) lines.push("");
-      for (const line of block.lines) lines.push(line.text);
+  if (model.groups.length > 0) {
+    model.groups.forEach((group, groupIndex) => {
+      if (groupIndex > 0) lines.push("");
+      for (const headingLine of group.headingLines) lines.push(headingLine);
+      for (const block of group.blocks) {
+        for (const line of block.lines) lines.push(line.text);
+      }
     });
     return lines;
   }

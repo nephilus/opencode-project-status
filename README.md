@@ -215,18 +215,27 @@ Behavior:
   resolves to undefined, which made the dialog vanish on the first key that
   hid the ghost. Aborted/stale replies, short or whitespace drafts, a missing
   session model, and generation errors stay silent and never block compose.
-- **Rendering** — header `Project status · N` in bold accent, width-matched `─`
-  divider in the border color, one blank line, then filtered rows in board
-  order as glyph-marked project blocks (`✗` error, `!` warning, `✓` success,
-  `●` active, `○` neutral), with the name before the first `:` bold and detail
-  muted, two-column hanging indent on wrapped continuation lines, and one blank
-  line between blocks. Rows with status `deleted`/`archived` (or metadata flags)
-  are omitted. Words wrap to sidebar content width (42 columns default) without `…` truncation; width
-  changes re-wrap reactively. Missing/empty/deleted-only boards show
-  `No active rows.`; malformed boards show `Project status unavailable` and a
-  safe detail line without throwing. All colors come from `context.theme`
-  semantic tokens; missing/partial themes omit colors and keep glyph/bold
-  hierarchy.
+- **Rendering** — header `Project status · N` in bold accent (N is the number
+  of displayed rows) and a width-matched `─` divider in the border color, one
+  blank line, then rows grouped under bold base-text category headings in the
+  order `Apps` (`portstamp`, `portstamp-bootc`, `goalie`), `Homelab` (`dctlab`),
+  and `Dev Tooling` (every other project, including `hc-tidy`, `chief-ops`,
+  `agent-sandbox`, `bootstrap-agentic-dev`, `pstack-setup`,
+  `injection-sentinel`, `omp-project-status`, and `opencode-project-status`).
+  Classification uses the project name before the first `:` with case and
+  `-`/`_`/space normalization. Each row's first line is the tone glyph plus
+  `#<id> <project name>` in bold base text (`✗` error, `!` warning, `✓`
+  success, `●` active, `○` neutral), and its detail text wraps below as muted
+  data lines with a two-column hanging indent. There is no blank line between
+  rows; one blank line separates category groups. Rows with status
+  `deleted`/`archived` (or metadata flags) and operations rows (`metadata.kind
+  === "operations"`, `Reminders`, `Chief runtime`) are omitted from display and
+  count. Words wrap to sidebar content width (42 columns default) without `…`
+  truncation; width changes re-wrap reactively. Missing/empty/deleted-only
+  boards show `No active rows.`; malformed boards show `Project status
+  unavailable` and a safe detail line without throwing. All colors come from
+  `context.theme` semantic tokens; missing/partial themes omit colors and keep
+  glyph/bold hierarchy.
 - **Refresh** — watches the resolved board directory with debounce plus poll
   fallback and re-reads on reactive `sidebar.content` input `sessionID`
   changes. Read-only: no board writes, no change to Chief-session gating.

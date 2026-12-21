@@ -109,11 +109,12 @@ for structured assertions.
   fallback with real `{value,title}` option shape, session.prompt payload with
   `delivery:"queue"`, board metadata.lastDispatch update, cancel/empty/
   unmatched-value warning/no-dialog error/non-session/session.prompt error/
-  missing session.prompt), route/session changes, styled board-order rendering
+  missing session.prompt), route/session changes, styled category-grouped rendering
   with header count/divider, distinct tone glyphs (`✓ ! ✗ ● ○`) and theme colors
-  for representative rows, bold project name and muted detail segments,
-  two-column hanging indent, blank-line project blocks, deleted/archived
-  exclusion, reactive narrow/wide re-wrap without content loss, missing-theme
+  for representative rows, `#<id> <name>` bold name lines and muted detail
+  segments, two-column hanging indent, no per-row blank spacer, deleted/archived
+  and operations-row exclusion, Apps/Homelab/Dev Tooling category order,
+  reactive narrow/wide re-wrap without content loss, missing-theme
   fallback without hardcoded colors, missing/malformed boards, and
   watcher/session refresh. Uninstall runs twice and verifies server
   plugin/helper, unrelated TUI plugin directory, and omp/Pi sentinels survive.
@@ -131,7 +132,7 @@ Under `verification/artifacts/<run-id>/`:
 - `verify/steps.tsv` — timestamp, step name, exit code, exact command for every subprocess.
 - `verify/assertions.log` — every PASS/FAIL assertion with a short detail.
 - `verify/opencode-*.log`, `verify/opencode-installed-files.txt`, `verify/opencode-board-after-*.json` — installed OpenCode server plugin fake-host runs, gating (including real-shaped `chief.json` ended/nextTask denial), command output, uninstall, and board snapshots; `opencode-real-runtime.log` plus `opencode-real-runtime-server.log` record the isolated real OpenCode runtime attempt (sandbox localhost bind denial in this environment).
-- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-status.js`, `verify/opencode-tui-installed-compose.js`, `verify/opencode-tui-installed-tui.js` — installed OpenCode TUI project-status sidebar plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, Enter sends via `session.prompt`), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, sidebar host toggle off/on + board toggle off/on/auto-show, styled theme-aware header/count/divider, tone glyphs/colors, bold name/muted detail with hanging indent, filtered/ordered wrapped blocks with blank separators, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
+- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-status.js`, `verify/opencode-tui-installed-compose.js`, `verify/opencode-tui-installed-tui.js` — installed OpenCode TUI project-status sidebar plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, Enter sends via `session.prompt`), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, sidebar host toggle off/on + board toggle off/on/auto-show, styled theme-aware header/count/divider/category headings, tone glyphs/colors, `#<id> <name>` bold name/muted detail with hanging indent, filtered/ordered category groups with hidden operations rows and no per-row blank spacer, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
 - `verify/summary.txt` — rendered source text assembled from the logs.
 - `visual-proof/verify-drive.png` — rendered terminal proof of real output.
 - `visual-proof/index.md` — file description, capture command, timestamp, limits.

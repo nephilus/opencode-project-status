@@ -19,31 +19,40 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   `$MOSHI_STATE_DIR/omp-project-status/board.json`, then default
   `$XDG_STATE_HOME/omp-project-status/board.json` or
   `~/.local/state/omp-project-status/board.json`). Rows with status
-  `deleted`/`archived` (case-insensitive, trimmed) or metadata
-  `deleted: true`/`archived: true` are omitted; all other rows (`pending`,
-  `active`, `blocked`, custom ongoing statuses) remain in board order.
+  `deleted`/`archived` (case-insensitive, trimmed), metadata
+  `deleted: true`/`archived: true`, or operations membership
+  (`metadata.kind === "operations"`, or project names `Reminders` /
+  `Chief runtime`) are omitted; all other rows (`pending`, `active`, `blocked`,
+  custom ongoing statuses) remain in board order within their category.
 - `opencode-tui.render` — visually distinct header `Project status · N`
-  (visible project count) in bold accent with a width-matched `─` divider in
-  the theme border color and one blank line, then visible rows in board order
-  using the row `subject`, with one blank line between each project block (no
-  leading/trailing blank beyond the header/divider separator and no trailing
-  spaces on any line). Each block starts with a shape-distinct tone glyph and
-  space (`✗` error, `!` warning, `✓` success, `●` active, `○` neutral),
-  followed by inline `Name: detail` with the name before the first colon bold
-  in `text.base` and detail in `text.muted`; continuation lines carry a
-  two-column hanging indent aligned under the name (`  detail`). Tones are
-  deterministic by priority error > warning > success > active > neutral.
-  Subject whitespace and embedded newlines/tabs collapse to single spaces; each
-  subject word-wraps at word boundaries to the sidebar content width (`width - 2`
-  columns padding, minimum sane content width 4 columns) with two columns
-  reserved for glyph/indent, preserving every word with no `…` truncation. Only
-  a single unbreakable token wider than the content width is split into
-  width-sized chunks. Width changes are read reactively and re-wrap. Missing,
-  empty, and deleted-only boards render header count 0, divider, and
-  `No active rows.`; malformed JSON/schema/rows render header count 0, divider,
-  `Project status unavailable` + `Board file is malformed.`; invalid config
-  renders `Project status unavailable` + `Board config is invalid.` Messages
-  and details wrap and never throw.
+  (displayed project row count, excluding hidden operations rows) in bold
+  accent with a width-matched `─` divider in the theme border color and one
+  blank line, then rows grouped under category headings in the fixed order
+  `Apps` (`portstamp`, `portstamp-bootc`, `goalie`), `Homelab` (`dctlab`), and
+  `Dev Tooling` (every other project). `CATEGORIES` and `categoryForRow(row)` in
+  `status.js` are the single deterministic mapping: classification uses the
+  project name before the first colon, lowercased with `-`, `_`, and spaces
+  normalized, and unmatched names fall into `Dev Tooling`. Category headings
+  are bold `text.base` and wrap at narrow widths. Each row's first line is the
+  shape-distinct tone glyph plus `#<id> <project name>` in bold `text.base`
+  (`✗` error, `!` warning, `✓` success, `●` active, `○` neutral), where the id
+  is the board row id (not the array position). The detail text after the first
+  colon wraps below as grey `text.muted` data lines with a two-column hanging
+  indent (`  detail`); the first line carries only the glyph, `#<id>`, and the
+  project name. There is no blank line between rows; one blank line separates
+  category groups and one follows the header/divider (no trailing spaces on any
+  line). Tones are deterministic by priority error > warning > success >
+  active > neutral. Subject whitespace and embedded newlines/tabs collapse to
+  single spaces; name and detail word-wrap at word boundaries to the sidebar
+  content width (`width - 2` columns padding, minimum sane content width 4
+  columns) with two columns reserved for glyph/indent, preserving every word
+  with no `…` truncation. Only a single unbreakable token wider than the content
+  width is split into width-sized chunks. Width changes are read reactively and
+  re-wrap. Missing, empty, and deleted-only boards render header count 0,
+  divider, and `No active rows.`; malformed JSON/schema/rows render header count
+  0, divider, `Project status unavailable` + `Board file is malformed.`;
+  invalid config renders `Project status unavailable` + `Board config is
+  invalid.` Messages and details wrap and never throw.
 - `opencode-tui.refresh` — watches the resolved board directory with `fs.watch`
   for create/change/rename/delete with a non-resetting debounce and an unref'd
   250 ms poll fallback that discovers missing parent directories. The board
@@ -174,8 +183,10 @@ node opencode/install-tui.mjs install --target-home <temp-home>
 
 Start OpenCode; in a session, the `Project status` board appears automatically
 inside the default right sidebar (`sidebar.content`) for the active session and
-shows each ongoing board row as a word-wrapped block with blank lines between
-projects. Press the host `<leader>b` (`session.sidebar.toggle`) to hide the
+shows ongoing board rows grouped under `Apps`, `Homelab`, and `Dev Tooling`
+headings, each with a `#<id> <name>` line and muted wrapped detail lines below
+(no blank lines between rows). Press the host `<leader>b`
+(`session.sidebar.toggle`) to hide the
 sidebar and press it again to bring the sidebar and board back. Press
 `<leader>d` (default leader `ctrl+x`) or run **Project status: Toggle project
 status board** from the command palette to hide/show just the project board
@@ -214,12 +225,14 @@ then:
    command, no board on home route, auto-show on session route, host
    `<leader>b` sidebar off/on restoring the board, `<leader>d` toggle off/on
    restoring the board, auto-show on route change after a toggle-off, styled
-   board-order rendering with theme token assertions on real JSX props,
-   deleted/archived exclusion, newline/tab collapse, word wrapping with blank
-   project-block separators, narrow-width re-wrap with hanging indent and
-   content preservation, reactive width change back to wide, no trailing
-   spaces, missing-theme fallback (same text/bold hierarchy, no hardcoded
-   colors), no session id rendering nothing, missing/malformed boards, reactive
+   category-grouped rendering with theme token assertions on real JSX props,
+   deleted/archived and operations-row exclusion, category headings in
+   Apps/Homelab/Dev Tooling order, `#<id> <name>` first lines, newline/tab
+   collapse, word wrapping with no per-row blank spacer, narrow-width re-wrap of
+   headings/names/details with hanging indent and content preservation, reactive
+   width change back to wide, no trailing spaces, missing-theme fallback (same
+   text/bold hierarchy, no hardcoded colors), no session id rendering nothing,
+   missing/malformed boards, reactive
    board file refresh (watcher), session-change refresh (watcher disabled), and
    the compose journey with the sidebar hidden to prove compose is independent
    of sidebar state, with fake `ui.dialog.select`,
@@ -254,11 +267,12 @@ compose command keymap metadata, host sidebar off/on restoring the board,
 route change, compose with the sidebar hidden, compose session.prompt
 dispatch/cancel/non-session/error/missing-prompt/fallback journeys, compose
 dialog suggestions model/ghost/Tab-accept journey, custom-dialog
-Tab/word/Esc/space/Enter journey, styled header/divider/tone/name/
-detail JSX props and theme colors, filtered/ordered wrapped blocks with blank
-separators and hanging indent, width re-wrap without content loss,
-missing-theme fallback, empty/malformed, watcher/session refresh, board modes),
-and uninstall cleanup/idempotence.
+Tab/word/Esc/space/Enter journey, styled header/divider/category-heading/
+tone/name/detail JSX props and theme colors, filtered/ordered category groups
+with `#<id> <name>` first lines, hidden operations rows and count, no per-row
+blank spacer, width re-wrap without content loss, missing-theme fallback,
+empty/malformed, watcher/session refresh, board modes), and uninstall
+cleanup/idempotence.
 
 ## Gotchas
 

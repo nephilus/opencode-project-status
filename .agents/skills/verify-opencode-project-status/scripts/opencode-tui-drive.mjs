@@ -789,16 +789,19 @@ function expectCleanSpacing(lines, label) {
   );
 }
 
+const CATEGORY_HEADINGS = new Set(["Apps", "Homelab", "Dev Tooling", "Dev", "Tooling"]);
+
 function expectRowMarkers(lines, label) {
   const body = lines.slice(3);
   assert(
     body.every(
       (line) =>
         line === "" ||
+        CATEGORY_HEADINGS.has(line) ||
         line.startsWith("  ") ||
         /^[✓!✗●○] /.test(line),
     ),
-    `${label} body line missing tone glyph or hanging indent`,
+    `${label} body line missing category heading, tone glyph, or hanging indent`,
   );
   assert(
     body.every((line) => line === "" || !line.endsWith("…")),
@@ -831,9 +834,17 @@ try {
     { id: 10, subject: "verify-tui: blocked row", status: "blocked" },
     { id: 11, subject: "plain: subject", status: "watching" },
   ];
-  const visibleSubjects = rows
-    .filter((row) => row.status !== "deleted" && row.status !== "archived")
-    .map((row) => row.subject.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim());
+  // Display order is category order (Apps, Homelab, Dev Tooling), with
+  // operations rows (Reminders, Chief runtime) and deleted/archived rows hidden.
+  const displayedIds = [1, 6, 3, 7, 9, 10, 11];
+  const visibleRows = displayedIds.map((id) => rows.find((row) => row.id === id));
+  const rowContent = (row) =>
+    `#${row.id}${row.subject
+      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/:/g, "")
+      .replace(/\s+/g, "")}`;
   seedBoard(boardPath, rows);
 
   assert(plugin.id === PLUGIN_ID, `unexpected plugin id ${plugin.id}`);
@@ -866,8 +877,8 @@ try {
   host.setRoute({ type: "session", sessionID: "verify-session-1" });
   assert(host.panel() === undefined, "plugin must not open a session panel on session route");
   const autoShown = collectText(renderSidebar(host, sidebarInput(host)));
-  assert(autoShown[0] === "Project status · 9", "board did not auto-show in sidebar content");
-  logLine("SIDEBAR_AUTO_SHOW header=\"Project status · 9\" session=verify-session-1");
+  assert(autoShown[0] === "Project status · 7", "board did not auto-show in sidebar content");
+  logLine("SIDEBAR_AUTO_SHOW header=\"Project status · 7\" session=verify-session-1");
 
   // Host <leader>b hides the whole default sidebar, and showing it again
   // brings the project board back.
@@ -919,43 +930,54 @@ try {
   for (const line of wideLines) logLine(line);
   logLine("PANEL_RENDER_END");
   const expectedWide = [
-    "Project status · 9",
+    "Project status · 7",
     "────────────────────────────────────────",
     "",
-    "✓ Portstamp: idle; main 34c42bc; PR #16",
-    "  merged; verifier PASS; CI green",
+    "Apps",
+    "✓ #1 Portstamp",
+    "  idle; main 34c42bc; PR #16 merged;",
+    "  verifier PASS; CI green",
     "",
-    "! pstack-setup: awaits approval",
+    "Homelab",
+    "! #6 Dctlab",
+    "  blockers parked",
     "",
-    "● Reminders: active",
-    "",
-    "! Dctlab: blockers parked",
-    "",
-    "✓ Injection Sentinel: PASS/merged/green",
-    "",
-    "✓ Chief runtime: merged+live",
-    "",
-    "● verify-tui: active row with a longer",
-    "  subject that wraps cleanly across",
-    "  lines",
-    "",
-    "✗ verify-tui: blocked row",
-    "",
-    "○ plain: subject",
+    "Dev Tooling",
+    "! #3 pstack-setup",
+    "  awaits approval",
+    "✓ #7 Injection Sentinel",
+    "  PASS/merged/green",
+    "● #9 verify-tui",
+    "  active row with a longer subject that",
+    "  wraps cleanly across lines",
+    "✗ #10 verify-tui",
+    "  blocked row",
+    "○ #11 plain",
+    "  subject",
   ];
   assert(
     JSON.stringify(wideLines) === JSON.stringify(expectedWide),
-    "panel lines did not render styled glyphs/hierarchy/spacing as expected",
+    "panel lines did not render category headings, #id names, glyphs, and spacing as expected",
+  );
+  assert(
+    !wideLines.some((line) => /Reminders|Chief runtime|verify-tui: deleted|verify-tui: archived/.test(line)),
+    "hidden operations/deleted/archived rows leaked into the panel",
+  );
+  assert(
+    wideLines.slice(3).filter((line) => line === "").length === 2,
+    "expected only category-group blank separators (no per-row blank spacer)",
   );
   expectCleanSpacing(wideLines, "wide");
   expectRowMarkers(wideLines, "wide");
+  logLine("CATEGORY_ORDER=Apps,Homelab,Dev Tooling");
+  logLine("OPERATIONS_HIDDEN=Reminders,Chief runtime");
 
   const textNodes = collectNodes(root).filter((node) => node.type === "text");
   const theme = host.theme;
   assert(textNodes[0].props.fg === theme.hue.accent[200], "header accent theme token not applied");
   assert(
     textNodes[0].props.children?.type === "b" &&
-      textNodes[0].props.children.props.children === "Project status · 9",
+      textNodes[0].props.children.props.children === "Project status · 7",
     "header title/count not rendered bold",
   );
   assert(textNodes[1].props.fg === theme.border.base, "divider border theme token not applied");
@@ -964,7 +986,23 @@ try {
     "divider width does not match content width",
   );
   assert(flattenText(textNodes[2].props.children) === "", "blank line after divider missing");
-  const portstampSegments = textNodes[3].props.children;
+  const textNode = (text) => {
+    const node = textNodes.find((item) => flattenText(item.props.children) === text);
+    assert(node, `missing text node ${JSON.stringify(text)}`);
+    return node;
+  };
+  const appsHeading = textNode("Apps");
+  assert(
+    appsHeading.props.fg === theme.text.base && appsHeading.props.children?.type === "b" &&
+      appsHeading.props.children.props.children === "Apps",
+    "category heading not bold base text",
+  );
+  assert(
+    textNode("Homelab").props.fg === theme.text.base &&
+      textNode("Dev Tooling").props.fg === theme.text.base,
+    "category headings not base text",
+  );
+  const portstampSegments = textNode("✓ #1 Portstamp").props.children;
   assert(portstampSegments[0].type === "span", "glyph span missing");
   assert(
     portstampSegments[0].props.children.type === "b" &&
@@ -977,26 +1015,32 @@ try {
   );
   assert(
     portstampSegments[2].props.children?.type === "b" &&
-      portstampSegments[2].props.children.props.children === "Portstamp:",
-    "project name not bold before first colon",
+      portstampSegments[2].props.children.props.children === "#1 Portstamp",
+    "project name line not bold #1 Portstamp",
   );
   assert(
     portstampSegments[2].props.style?.fg === theme.text.base,
     "project name color not resolved from theme",
   );
+  const detailLine = textNode("  idle; main 34c42bc; PR #16 merged;");
+  assert(detailLine.props.children[0] === "  ", "detail line missing hanging indent");
   assert(
-    portstampSegments[3].props.style?.fg === theme.text.muted,
+    detailLine.props.children[1].props.style?.fg === theme.text.muted,
     "detail color not resolved from muted theme token",
   );
-  assert(portstampSegments[3].props.children === " idle; main 34c42bc; PR #16", "detail segment mismatch");
-  assert(textNodes[4].props.children[0] === "  ", "continuation line missing hanging indent");
   assert(
-    textNodes[4].props.children[1].props.style?.fg === theme.text.muted,
+    detailLine.props.children[1].props.children === "idle; main 34c42bc; PR #16 merged;",
+    "detail segment mismatch",
+  );
+  const continuation = textNode("  verifier PASS; CI green");
+  assert(continuation.props.children[0] === "  ", "continuation line missing hanging indent");
+  assert(
+    continuation.props.children[1].props.style?.fg === theme.text.muted,
     "continuation detail not muted",
   );
-  const glyphFg = (glyph) => {
-    const node = textNodes.find((item) => flattenText(item.props.children).startsWith(`${glyph} `));
-    assert(node, `missing glyph line ${glyph}`);
+  const glyphFg = (word) => {
+    const node = textNodes.find((item) => flattenText(item.props.children).startsWith(`${word} `));
+    assert(node, `missing glyph line ${word}`);
     return node.props.children[0].props.style?.fg;
   };
   assert(glyphFg("!") === theme.text.feedback.warning.base, "warning glyph color mismatch");
@@ -1015,11 +1059,13 @@ try {
       error: "✗",
       neutral: "○",
     },
+    categoryFg: appsHeading.props.fg,
+    categoryBold: appsHeading.props.children.type === "b",
     firstRow: {
       glyphFg: portstampSegments[0].props.style.fg,
       nameBold: portstampSegments[2].props.children.type === "b",
       nameFg: portstampSegments[2].props.style.fg,
-      detailFg: portstampSegments[3].props.style.fg,
+      detailFg: detailLine.props.children[1].props.style.fg,
     },
     continuationIndent: 2,
   });
@@ -1027,7 +1073,7 @@ try {
     `STYLE_THEME header=${theme.hue.accent[200]} divider=${theme.border.base} name=${theme.text.base} detail=${theme.text.muted} success=${theme.text.feedback.success.base} warning=${theme.text.feedback.warning.base} active=${theme.hue.cyan[200]} error=${theme.text.feedback.error.base} neutral=${theme.text.muted}`,
   );
   logLine(
-    "STYLE_ROLES header=accent+bold divider=border+bold text glyph=tone+bold name=base+bold detail=muted continuation=2-space-indent",
+    "STYLE_ROLES header=accent+bold divider=border+bold text category=base+bold glyph=tone+bold name=base+bold detail=muted continuation=2-space-indent",
   );
 
   // Narrow width re-wraps every block with hanging indents instead of truncating it.
@@ -1044,21 +1090,30 @@ try {
   expectRowMarkers(narrowLines, "narrow");
   assert(narrowLines[0] === "Project s…", "narrow header did not truncate safely");
   assert(narrowLines[1] === "─".repeat(10), "narrow divider width mismatch");
-  const narrowBlocks = narrowLines.slice(3).join("\n").split("\n\n");
+  const narrowBody = narrowLines.slice(3);
+  const narrowRowBlocks = [];
+  for (const line of narrowBody) {
+    if (/^[✓!✗●○] /.test(line)) narrowRowBlocks.push([line]);
+    else if (line.startsWith("  ") && narrowRowBlocks.length > 0) narrowRowBlocks.at(-1).push(line);
+  }
   assert(
-    narrowBlocks.length === visibleSubjects.length,
-    `expected ${visibleSubjects.length} narrow project blocks, got ${narrowBlocks.length}`,
+    narrowRowBlocks.length === visibleRows.length,
+    `expected ${visibleRows.length} narrow project rows, got ${narrowRowBlocks.length}`,
   );
   assert(
-    narrowBlocks.every((block, index) => {
-      const lines = block.split("\n");
-      return (
-        lines.length > 0 &&
-        lines.every((line) => line.length > 0) &&
-        stripRowPrefix(lines).replace(/\s+/g, "") === visibleSubjects[index].replace(/\s+/g, "")
-      );
-    }),
+    narrowRowBlocks.every(
+      (block, index) =>
+        stripRowPrefix(block).replace(/\s+/g, "") === rowContent(visibleRows[index]),
+    ),
     "narrow wrap lost or reordered project content",
+  );
+  assert(
+    narrowBody.filter((line) => line === "").length === 2,
+    "expected only category-group blank separators at narrow width",
+  );
+  assert(
+    !narrowBody.some((line) => /Reminders|Chief runtime/.test(line)),
+    "hidden operations rows leaked into the narrow panel",
   );
 
   // Width changes reactively re-expand the panel to its original wrapping.
@@ -1093,7 +1148,7 @@ try {
   assert(noThemeColors.length === 0, "missing theme fell back to hardcoded colors");
   assert(
     collectNodes(noThemeRoot).some(
-      (node) => node.type === "b" && node.props.children === "Portstamp:",
+      (node) => node.type === "b" && node.props.children === "#1 Portstamp",
     ),
     "missing theme lost bold project name emphasis",
   );
@@ -1165,7 +1220,7 @@ try {
     { id: 1, subject: "refresh: after", status: "active" },
     { id: 2, subject: "refresh: added", status: "pending" },
   ]);
-  await waitFor(() => collectText(refreshRoot).includes("● refresh: after"));
+  await waitFor(() => collectText(refreshRoot).includes("● #1 refresh"));
   const refreshAfter = collectText(refreshRoot);
   logJson("REFRESH_AFTER_JSON", refreshAfter);
   assert(
@@ -1174,9 +1229,11 @@ try {
         "Project status · 2",
         "────────────────────────────────────────",
         "",
-        "● refresh: after",
-        "",
-        "! refresh: added",
+        "Dev Tooling",
+        "● #1 refresh",
+        "  after",
+        "! #2 refresh",
+        "  added",
       ]),
     "panel did not refresh on board file change",
   );
@@ -1210,7 +1267,9 @@ try {
         "Project status · 1",
         "────────────────────────────────────────",
         "",
-        "! session: after",
+        "Dev Tooling",
+        "! #1 session",
+        "  after",
       ]),
     "panel did not refresh on session route change",
   );
