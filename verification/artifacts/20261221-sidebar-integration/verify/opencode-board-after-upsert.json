@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-21T16:18:38.646Z",
+  "nextId": 2,
+  "rows": [
+    {
+      "id": 1,
+      "subject": "verify-opencode: initial state",
+      "status": "pending",
+      "description": "created by installed OpenCode board plugin",
+      "owner": "owner-verify",
+      "metadata": {},
+      "updatedAt": "2026-12-21T16:18:38.646Z"
+    }
+  ]
+}
