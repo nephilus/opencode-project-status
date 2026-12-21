@@ -19,6 +19,7 @@ directory inside the OpenCode config directory:
   <config-dir>/plugins/opencode-project-status/tui.js
   <config-dir>/plugins/opencode-project-status/status.js
   <config-dir>/plugins/opencode-project-status/compose.js
+  <config-dir>/plugins/opencode-project-status/compose-dialog.js
   <config-dir>/plugins/opencode-project-status/suggest.js
   <config-dir>/plugins/opencode-project-status/runtime.js
   <config-dir>/plugins/opencode-project-status/board.js
@@ -123,6 +124,10 @@ function repoFiles() {
     {
       path: join("plugins", "opencode-project-status", "compose.js"),
       content: rewriteBoardImport(composeSource, "compose.js"),
+    },
+    {
+      path: join("plugins", "opencode-project-status", "compose-dialog.js"),
+      content: readFileSync(join(repoRoot, "opencode", "tui", "compose-dialog.js"), "utf8"),
     },
     {
       path: join("plugins", "opencode-project-status", "suggest.js"),

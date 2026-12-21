@@ -1,6 +1,6 @@
 # OpenCode TUI project-status panel (`opencode-project-status`)
 
-`opencode/tui/{plugin.js,status.js,compose.js,suggest.js,runtime.js}` is an
+`opencode/tui/{plugin.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js}` is an
 OpenCode V2 **TUI** plugin that shows ongoing project rows from the shared board
 in the right session pane, provides a separate keyboard composer dialog for
 dispatching a chosen row plus typed input to the active session, and offers
@@ -71,8 +71,10 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   `{ value: String(row.id), title: rowLabel(row) }` options (the real host
   renders option `title` and resolves the picked option's `value`, so `label`
   is not used; fallback: validated `ui.dialog.prompt` titled "Project row id").
-  It then opens its own `ui.dialog.prompt` with the row subject as title and
-  placeholder "What do you want to do with this project?", builds
+  It then opens its own prompt dialog with the row subject as title and
+  placeholder "What do you want to do with this project?" through
+  `ui.dialog.show` (`compose-dialog.js`; fallback `ui.dialog.prompt` when
+  `ui.dialog.show/clear` or the runtime primitives are unavailable), builds
   `${subject}\nStatus: ${status}\n${description}\n\n${input}`, and calls
   `client.session.prompt({ sessionID, text, delivery: "queue" })` on
   `ui.router.current()`. This posts a real user turn to the session prompt
@@ -114,30 +116,41 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   a joining space, bounded to 240 chars, repeated-draft/empty/`NONE` rejected).
   Ghost text renders at
   `x = editor.x + visualCursor.visualCol`, `y = editor.y + visualCursor.visualRow`,
-  clipped to `editor.x + editor.width - x` through a lazily registered `app`
-  slot overlay built from the host runtime modules
-  `opentui:runtime-module:%40opentui%2Fsolid` (`createElement`,
-  `createComponent`) and `opentui:runtime-module:solid-js` (`createSignal`,
-  `Show`) loaded by dynamic `import()` in a try/catch (import failure leaves
-  suggestions off and never throws out of compose); tests inject
-  `context.suggestionRuntime` with no `opentui:` imports in Node. A lazily
-  registered modal keymap layer (priority 10) is enabled only while a compose
-  dialog is open and a suggestion is visible: `tab` accepts all
-  (`setText(draft + rest)`, `gotoBufferEnd`), `alt+right,alt+f,ctrl+right`
-  accepts the next word plus trailing space and re-renders the remainder,
-  `escape` dismisses the suggestion and returns handled while the dialog stays
-  open; with no visible suggestion the layer is disabled so `Esc` still
-  cancels the dialog and `Enter` is untouched. `stop()` clears timers, aborts
-  the request, hides the overlay, and disables the layer; slot/layer
-  registration is reused across composes.
+  clipped to `editor.x + editor.width - x`. The custom prompt dialog built by
+  `compose-dialog.js` inserts the ghost as a sibling of its textarea and
+  positions it relative to the dialog root, so it paints above the textarea in
+  the dialog portal. When the host falls back to `ui.dialog.prompt`, a lazily
+  registered `app` slot overlay is used instead. Both overlays are built with
+  host `@opentui/solid` primitives (`createElement(tag)` takes only the tag,
+  props come from `setProp`, children from `insertNode`/`insert`) and
+  `opentui:runtime-module:solid-js` (`createSignal`, `Show`) loaded by dynamic
+  `import()` in a try/catch (import failure leaves suggestions off and never
+  throws out of compose); tests inject `context.suggestionRuntime` with no
+  `opentui:` imports in Node. The ghost reads its raw signal inside reactive
+  text/position updates and never captures the Solid `Show` children accessor
+  (which throws once `when` turns falsy), so typing a space/next character
+  hides the ghost without throwing into the plugin dialog error boundary. A
+  lazily registered modal keymap layer (priority 10) is enabled only while a
+  suggestion is visible; its factory reads the ghost signal unconditionally so
+  the host keymap layer effect tracks it even when registered before the
+  controller starts: `tab` accepts all (`setText(draft + rest)`,
+  `gotoBufferEnd`), `alt+right,alt+f,ctrl+right` accepts the next word plus
+  trailing space and re-renders the remainder, `escape` dismisses the
+  suggestion and returns handled while the dialog stays open; with no visible
+  suggestion the layer is disabled so `Esc` still cancels the dialog and
+  `Enter` is untouched. `stop()` clears timers, aborts the request, hides the
+  overlay, and disables the layer; slot/layer registration is reused across
+  composes. The custom dialog registers a priority-1 modal layer targeting its
+  textarea for `dialog.prompt.submit` (host Enter binding) and a priority-1
+  escape-cancel layer, both disabled reactively when the dialog finishes.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
   explicit `--target-home` or `--config-dir`; `--target-home` resolves
   `$XDG_CONFIG_HOME/opencode` when set, else `<target-home>/.config/opencode`.
   It writes
-  `plugins/opencode-project-status/{board.js,status.js,compose.js,suggest.js,runtime.js,tui.js}`
+  `plugins/opencode-project-status/{board.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js,tui.js}`
   atomically as `0600` files in a `0700` directory and rewrites `status.js` and
   `compose.js` source imports from `../../src/board.js` to `./board.js`
-  (`suggest.js` is copied unchanged). Reinstall reports
+  (`suggest.js` and `compose-dialog.js` are copied unchanged). Reinstall reports
   `unchanged`; foreign/modified files are refused. Uninstall removes only
   matching own files and empty directories it leaves, reports `absent` on
   rerun, and leaves server plugin/helper files, unrelated plugin directories,
@@ -205,7 +218,13 @@ then:
    `COMPOSE_SUGGEST_GHOST`, `COMPOSE_SUGGEST_ACCEPT`: request uses the session
    model with row context and draft, ghost text at the cursor cell, modal layer
    enabled, Tab accepts into the editor and sends the accepted text through
-   `session.prompt`), writing board fixtures with the installed `board.js`.
+   `session.prompt`) and the custom dialog journey (`COMPOSE_DIALOG_OPEN`,
+   `COMPOSE_DIALOG_TAB`, `COMPOSE_DIALOG_WORD`, `COMPOSE_DIALOG_ESC`,
+   `COMPOSE_DIALOG_SPACE`, `COMPOSE_DIALOG_ENTER`: dialog-tree ghost relative
+   to root, Tab and word accept, Esc dismisses only the suggestion without
+   closing, typing a space hides the ghost without closing/glitching, and
+   Enter submits `dialog.prompt.submit` through session.prompt), writing board
+   fixtures with the installed `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
    sentinels intact, and report `absent` on rerun.
@@ -214,7 +233,7 @@ then:
 `status.js` and `compose.js`, install/idempotence, drive output (registration,
 compose command keymap metadata, compose session.prompt dispatch/cancel/
 non-session/error/missing-prompt/fallback journeys, compose dialog suggestions
-model/ghost/Tab-accept journey, auto-open/toggle/route, styled header/divider/tone/name/
+model/ghost/Tab-accept journey, custom-dialog Tab/word/Esc/space/Enter journey, auto-open/toggle/route, styled header/divider/tone/name/
 detail JSX props and theme colors, filtered/ordered wrapped blocks with blank
 separators and hanging indent, width re-wrap without content loss,
 missing-theme fallback, empty/malformed, watcher/session refresh, board modes),
@@ -234,7 +253,15 @@ and uninstall cleanup/idempotence.
   `solid-js`/`@opentui/solid` host modules are absent outside OpenCode.
   `suggest.js` dynamically imports the real `opentui:runtime-module:*`
   specifiers and stays off when they fail; Node tests/drive inject
-  `context.suggestionRuntime` so no `opentui:` import resolves in Node.
+  `context.suggestionRuntime` so no `opentui:` import resolves in Node. The
+  real host runtime's `createElement(tag)` ignores extra prop arguments, the
+  plugin dialog error boundary clears the dialog on render/update errors, and
+  the host keymap layer effect only tracks signals actually read; unit/drive
+  fakes mirror those contracts (host binary evidence: `createElement` at
+  `/usr/lib/opencode/opencode` 173347277, plugin dialog error boundary `Xh` at
+  183880850 / onCrash at 183875423, keymap layer effect `hn` at 181883030,
+  Solid `Show` accessor at 173296392, host prompt dialog `CD` at 183788458,
+  keymap dispatch `ze` at 181837025 and conditions at 181830886).
 - Live OpenCode TUI runtime loading/render of this plugin, the live compose
   prompt send, and live `~/.config/opencode` apply are owner host steps and
   **NOT VERIFIED** in this sandbox. The owner verifies the live send after

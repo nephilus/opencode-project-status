@@ -124,7 +124,7 @@ unrelated OpenCode files untouched.
 
 ## TUI panel plugin: `opencode-project-status`
 
-`opencode/tui/{plugin.js,status.js,compose.js,suggest.js,runtime.js}` is an
+`opencode/tui/{plugin.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js}` is an
 OpenCode V2 TUI plugin installed into its own directory by
 `opencode/install-tui.mjs` (it never touches the server plugin files above). The panel rendering is read-only;
 the separate compose command records `metadata.lastDispatch` on the row after a
@@ -138,7 +138,7 @@ node opencode/install-tui.mjs uninstall --target-home <dir>
 
 Installed layout under `<config>/plugins/opencode-project-status/`:
 `tui.js` (default export `{ id: "opencode-project-status", setup(ctx) }`),
-`status.js`, `compose.js`, `suggest.js`, `runtime.js`, and a copy of canonical
+`status.js`, `compose.js`, `compose-dialog.js`, `suggest.js`, `runtime.js`, and a copy of canonical
 `board.js`.
 Install is explicit-target only, writes atomic `0600` files in `0700` dirs, is
 idempotent, refuses foreign/modified files, and uninstall removes only its own
@@ -162,9 +162,14 @@ Behavior:
   its own `ui.dialog.select` row list with `{ value, title }` options (the real
   host renders option `title` and resolves the picked option's `value`; it
   falls back to a validated "Project row id" `ui.dialog.prompt` when select is
-  unavailable). It then opens `ui.dialog.prompt` titled with the row subject
-  and placeholder "What do you want to do with this project?", separate from
-  the main TUI composer. On submit it sends
+  unavailable). It then opens its own dialog via `ui.dialog.show` titled with
+  the row subject and placeholder "What do you want to do with this project?",
+  separate from the main TUI composer (falling back to `ui.dialog.prompt` when
+  the host lacks dialog show/clear or the runtime primitives). The custom
+  dialog's render tree is built with the host `@opentui/solid` primitives
+  (`createElement`/`setProp`/`insertNode`/`insert`), its single-line textarea is
+  focused after layout, and `Enter` submits via the host
+  `dialog.prompt.submit` modal command. On submit it sends
   `${subject}\nStatus: ${status}\n${description}\n\n${input}` as a real user
   turn through `client.session.prompt({ sessionID, text, delivery: "queue" })`
   (the session prompt endpoint, not the one-shot `session.generate`
@@ -186,14 +191,20 @@ Behavior:
   plugin asks the session's current model (`ui.model.current()` mapped to a
   `{ providerID, id, variant? }` ref) through
   `client.experimental.generate.text` for a continuation of the draft given the
-  row's subject/status/description. Ghost text renders at the cursor cell via
-  an `app` slot overlay (`opentui:runtime-module:%40opentui%2Fsolid` and
+  row's subject/status/description. In the custom dialog the ghost is a
+  sibling of the textarea inside the dialog tree, positioned relative to the
+  dialog root; when falling back to `ui.dialog.prompt` it uses an `app` slot
+  overlay (`opentui:runtime-module:%40opentui%2Fsolid` and
   `opentui:runtime-module:solid-js` inside OpenCode; suggestions stay off when
   those host modules are unavailable). `Tab` accepts the whole suggestion,
   `Alt+→` / `Alt+F` / `Ctrl+→` accepts the next word, and `Esc` dismisses the
   suggestion without cancelling the dialog. The modal keymap layer is enabled
   only while a suggestion is visible, so `Tab`/`Esc` keep their normal dialog
-  behavior otherwise; `Enter` is untouched. Aborted/stale replies, short or
+  behavior otherwise; `Enter` is untouched. The layer factories read the ghost
+  signal unconditionally (the host keymap layer effect only tracks signals it
+  reads) and the ghost reads the raw signal rather than a Solid `Show`
+  accessor after it turns falsy, so typing a space/next character hides the
+  ghost without throwing into the plugin dialog error boundary. Aborted/stale replies, short or
   whitespace drafts, a missing session model, and generation errors stay silent
   and never block compose.
 - **Rendering** — header `Project status · N` in bold accent, width-matched `─`
