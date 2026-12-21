@@ -167,8 +167,8 @@ Behavior:
   separate from the main TUI composer (falling back to `ui.dialog.prompt` when
   the host lacks dialog show/clear or the runtime primitives). The custom
   dialog's render tree is built with the host `@opentui/solid` primitives
-  (`createElement`/`setProp`/`insertNode`/`insert`), its single-line textarea is
-  focused after layout, and `Enter` submits via the host
+  (`createElement`/`setProp`/`insertNode`/`insert`/`effect`), its single-line
+  textarea is focused after layout, and `Enter` submits via the host
   `dialog.prompt.submit` modal command. On submit it sends
   `${subject}\nStatus: ${status}\n${description}\n\n${input}` as a real user
   turn through `client.session.prompt({ sessionID, text, delivery: "queue" })`
@@ -191,22 +191,23 @@ Behavior:
   plugin asks the session's current model (`ui.model.current()` mapped to a
   `{ providerID, id, variant? }` ref) through
   `client.experimental.generate.text` for a continuation of the draft given the
-  row's subject/status/description. In the custom dialog the ghost is a
-  sibling of the textarea inside the dialog tree, positioned relative to the
-  dialog root; when falling back to `ui.dialog.prompt` it uses an `app` slot
-  overlay (`opentui:runtime-module:%40opentui%2Fsolid` and
-  `opentui:runtime-module:solid-js` inside OpenCode; suggestions stay off when
-  those host modules are unavailable). `Tab` accepts the whole suggestion,
+  row's subject/status/description. In the custom dialog the ghost is a static
+  absolute-positioned box child of the dialog root, toggled `visible` and moved
+  with a render effect so it paints over the textarea; when falling back to
+  `ui.dialog.prompt` it is an `app` slot overlay (`opentui:runtime-module:%40opentui%2Fsolid`
+  and `opentui:runtime-module:solid-js` inside OpenCode; suggestions stay off
+  when those host modules are unavailable). `Tab` accepts the whole suggestion,
   `Alt+→` / `Alt+F` / `Ctrl+→` accepts the next word, and `Esc` dismisses the
   suggestion without cancelling the dialog. The modal keymap layer is enabled
   only while a suggestion is visible, so `Tab`/`Esc` keep their normal dialog
   behavior otherwise; `Enter` is untouched. The layer factories read the ghost
   signal unconditionally (the host keymap layer effect only tracks signals it
-  reads) and the ghost reads the raw signal rather than a Solid `Show`
-  accessor after it turns falsy, so typing a space/next character hides the
-  ghost without throwing into the plugin dialog error boundary. Aborted/stale replies, short or
-  whitespace drafts, a missing session model, and generation errors stay silent
-  and never block compose.
+  reads). The ghost is not inserted with a dynamic Solid `Show` memo at the
+  dialog root: the host's `insert(parent, dynamic)` clears every child of the
+  parent (including the static header/textarea siblings) when the accessor
+  resolves to undefined, which made the dialog vanish on the first key that
+  hid the ghost. Aborted/stale replies, short or whitespace drafts, a missing
+  session model, and generation errors stay silent and never block compose.
 - **Rendering** — header `Project status · N` in bold accent, width-matched `─`
   divider in the border color, one blank line, then filtered rows in board
   order as glyph-marked project blocks (`✗` error, `!` warning, `✓` success,

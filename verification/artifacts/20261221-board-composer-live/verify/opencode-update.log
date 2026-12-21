@@ -1,0 +1,11 @@
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Updated row.
+#1 [blocked] verify-opencode: blocked state
+    updated by installed OpenCode board plugin
+    Owner: owner-verify
+    Updated: 2026-12-21T14:43:51.221Z
+Board: /tmp/verify-opencode-project-status-20261221-board-composer-live/opencode/state/board.json (1 row)
+RESULT_DETAILS:
+{"action":"upsert","boardPath":"/tmp/verify-opencode-project-status-20261221-board-composer-live/opencode/state/board.json","created":false,"row":{"id":1,"subject":"verify-opencode: blocked state","status":"blocked","description":"updated by installed OpenCode board plugin","owner":"owner-verify","metadata":{},"updatedAt":"2026-12-21T14:43:51.221Z"},"count":1,"updatedAt":"2026-12-21T14:43:51.221Z"}

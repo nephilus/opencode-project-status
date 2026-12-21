@@ -117,19 +117,22 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   Ghost text renders at
   `x = editor.x + visualCursor.visualCol`, `y = editor.y + visualCursor.visualRow`,
   clipped to `editor.x + editor.width - x`. The custom prompt dialog built by
-  `compose-dialog.js` inserts the ghost as a sibling of its textarea and
-  positions it relative to the dialog root, so it paints above the textarea in
-  the dialog portal. When the host falls back to `ui.dialog.prompt`, a lazily
-  registered `app` slot overlay is used instead. Both overlays are built with
-  host `@opentui/solid` primitives (`createElement(tag)` takes only the tag,
-  props come from `setProp`, children from `insertNode`/`insert`) and
-  `opentui:runtime-module:solid-js` (`createSignal`, `Show`) loaded by dynamic
-  `import()` in a try/catch (import failure leaves suggestions off and never
-  throws out of compose); tests inject `context.suggestionRuntime` with no
-  `opentui:` imports in Node. The ghost reads its raw signal inside reactive
-  text/position updates and never captures the Solid `Show` children accessor
-  (which throws once `when` turns falsy), so typing a space/next character
-  hides the ghost without throwing into the plugin dialog error boundary. A
+  `compose-dialog.js` attaches the ghost as a static absolute-positioned box
+  child of the dialog root and toggles its `visible`/position/text props with
+  render effects, so it paints above the textarea in the dialog portal without
+  using a dynamic `insert(root, memo)` child: the real host `insert` clears all
+  sibling children of the parent when its accessor resolves to undefined, which
+  previously removed the dialog header/textarea on the first key that hid the
+  ghost. When the host falls back to `ui.dialog.prompt`, a lazily registered
+  `app` slot overlay is used instead. Both overlays are built with host
+  `@opentui/solid` primitives (`createElement(tag)` takes only the tag, props
+  come from `setProp`, static children from `insertNode`, text updates from
+  `insert`, visibility/position from `effect`) and
+  `opentui:runtime-module:solid-js` (`createSignal`) loaded by dynamic `import()`
+  in a try/catch (import failure leaves suggestions off and never throws out of
+  compose); tests inject `context.suggestionRuntime` with no `opentui:` imports
+  in Node. Typing a space/next character hides the ghost by setting `visible`
+  false while the dialog's static children stay mounted. A
   lazily registered modal keymap layer (priority 10) is enabled only while a
   suggestion is visible; its factory reads the ghost signal unconditionally so
   the host keymap layer effect tracks it even when registered before the
@@ -256,10 +259,13 @@ and uninstall cleanup/idempotence.
   `context.suggestionRuntime` so no `opentui:` import resolves in Node. The
   real host runtime's `createElement(tag)` ignores extra prop arguments, the
   plugin dialog error boundary clears the dialog on render/update errors, and
-  the host keymap layer effect only tracks signals actually read; unit/drive
-  fakes mirror those contracts (host binary evidence: `createElement` at
-  `/usr/lib/opencode/opencode` 173347277, plugin dialog error boundary `Xh` at
-  183880850 / onCrash at 183875423, keymap layer effect `hn` at 181883030,
+  the host keymap layer effect only tracks signals actually read, and the
+  dynamic `insert(parent, accessor)` reconciler clears all children of the
+  parent when the accessor becomes undefined; unit/drive fakes mirror those
+  contracts (host binary evidence: `createElement` at
+  `/usr/lib/opencode/opencode` 173347277, `insert`/`Z`/`j` at 173342412 /
+  173343600, `createComponent` at 171306169, plugin dialog error boundary `Xh`
+  at 183880850 / onCrash at 183875423, keymap layer effect `hn` at 181883030,
   Solid `Show` accessor at 173296392, host prompt dialog `CD` at 183788458,
   keymap dispatch `ze` at 181837025 and conditions at 181830886).
 - Live OpenCode TUI runtime loading/render of this plugin, the live compose

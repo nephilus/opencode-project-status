@@ -1,0 +1,59 @@
+# Root-cause A/B: old 21d6c20 plugin vs fixed plugin under host-accurate fake host
+
+## A. Old plugin code (origin/main 21d6c20) + updated host-accurate unit harness
+Command: cd /tmp/ocps-ab && node --test --test-name-pattern="compose custom dialog accepts one word" test/opencode-tui-plugin.test.js
+(temp git worktree at origin/main with updated test/opencode-tui-plugin.test.js copied in)
+
+✖ compose custom dialog accepts one word, and typing a space hides the ghost without closing the dialog (114.991076ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 253.246801
+
+✖ failing tests:
+
+test at test/opencode-tui-plugin.test.js:2069:1
+✖ compose custom dialog accepts one word, and typing a space hides the ghost without closing the dialog (114.991076ms)
+  AssertionError [ERR_ASSERTION]: dialog must contain a textarea
+      at dialogControls (file:///tmp/ocps-ab/test/opencode-tui-plugin.test.js:1924:10)
+      at TestContext.<anonymous> (file:///tmp/ocps-ab/test/opencode-tui-plugin.test.js:2109:18)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+## B. Old plugin code (origin/main 21d6c20) + updated host-accurate drive harness
+Command: cd /tmp/ocps-ab-drive && VERIFY_RUN_ID=ab-old bash .agents/skills/verify-opencode-project-status/scripts/verify.sh drive opencode-tui
+(temp git worktree at origin/main with updated scripts/opencode-tui-drive.mjs and scripts/checks.mjs copied in)
+
+/tmp/ab-old-drive.out:FAIL opencode-tui.compose.dialog custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, and sent via session.prompt on Enter
+/tmp/ocps-ab-drive/verification/artifacts/ab-old/verify/opencode-tui-drive.log:COMPOSE_DIALOG_OPEN showCalls=1 focused=true clearCalls=0
+/tmp/ocps-ab-drive/verification/artifacts/ab-old/verify/opencode-tui-drive.log:opencode-tui-drive.mjs failed: Error: custom compose dialog must contain a textarea
+
+Old drive failure: after Tab accept hid the ghost, the host dynamic insert cleared every sibling child of the dialog root, so dialogControls found no textarea:
+  opencode-tui-drive.mjs failed: Error: custom compose dialog must contain a textarea
+
+## C. Fixed code + updated host-accurate harness (this branch)
+Commands:
+  npm test
+  VERIFY_RUN_ID=20261221-board-composer-live bash .agents/skills/verify-opencode-project-status/scripts/verify.sh all
+
+Results:
+  npm test: 59 tests, 59 passed, 0 failed
+  verify.sh all: ASSERTIONS: 129 passed, 0 failed
+PASS opencode-tui.compose.dialog custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, and sent via session.prompt on Enter
+COMPOSE_DIALOG_OPEN showCalls=1 focused=true clearCalls=0
+COMPOSE_DIALOG_TAB text="finish the beta port now" ghostHidden=true layerEnabled=false textareaMounted=true
+COMPOSE_DIALOG_WORD text="finish the beta port " remainder="now" layerEnabled=true
+COMPOSE_DIALOG_ESC cleared=0 dialogOpen=true layerEnabled=false textareaMounted=true
+COMPOSE_DIALOG_SPACE cleared=0 dialogOpen=true layerEnabled=false textareaMounted=true
+COMPOSE_DIALOG_ENTER ok=true delivery=queue sentTail="finish the beta port" generateCalls=0

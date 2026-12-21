@@ -1013,13 +1013,17 @@ function checkOpencodeTui() {
       composeDialog?.tab?.text === "finish the beta port now" &&
       composeDialog?.tab?.ghostHidden === true &&
       composeDialog?.tab?.layerEnabled === false &&
+      composeDialog?.tab?.textareaMounted === true &&
       composeDialog?.word?.text === "finish the beta port " &&
       composeDialog?.word?.remainder === "now" &&
       composeDialog?.escape?.cleared === 0 &&
       composeDialog?.escape?.dialogOpen === true &&
+      composeDialog?.escape?.textareaMounted === true &&
       composeDialog?.space?.cleared === 0 &&
       composeDialog?.space?.dialogOpen === true &&
       composeDialog?.space?.layerEnabled === false &&
+      composeDialog?.space?.textareaMounted === true &&
+      composeDialog?.space?.staticChildrenMounted === true &&
       composeDialog?.enter?.ok === true &&
       composeDialog?.enter?.delivery === "queue" &&
       composeDialog?.enter?.sentTail === "finish the beta port" &&
@@ -1027,14 +1031,18 @@ function checkOpencodeTui() {
       composeDialog?.enter?.clearCalls === 1 &&
       composeDialog?.experimentalGenerateCalls?.length === 3 &&
       /^COMPOSE_DIALOG_OPEN showCalls=1 focused=true clearCalls=0$/m.test(driveLog) &&
-      /^COMPOSE_DIALOG_TAB text="finish the beta port now" ghostHidden=true layerEnabled=false$/m.test(
+      /^COMPOSE_DIALOG_TAB text="finish the beta port now" ghostHidden=true layerEnabled=false textareaMounted=true$/m.test(
         driveLog,
       ) &&
       /^COMPOSE_DIALOG_WORD text="finish the beta port " remainder="now" layerEnabled=true$/m.test(
         driveLog,
       ) &&
-      /^COMPOSE_DIALOG_ESC cleared=0 dialogOpen=true layerEnabled=false$/m.test(driveLog) &&
-      /^COMPOSE_DIALOG_SPACE cleared=0 dialogOpen=true layerEnabled=false$/m.test(driveLog) &&
+      /^COMPOSE_DIALOG_ESC cleared=0 dialogOpen=true layerEnabled=false textareaMounted=true$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_SPACE cleared=0 dialogOpen=true layerEnabled=false textareaMounted=true$/m.test(
+        driveLog,
+      ) &&
       /^COMPOSE_DIALOG_ENTER ok=true delivery=queue sentTail="finish the beta port" generateCalls=0$/m.test(
         driveLog,
       ),
