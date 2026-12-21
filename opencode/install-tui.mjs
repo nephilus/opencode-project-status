@@ -18,6 +18,7 @@ Installs the OpenCode V2 TUI project-status panel plugin into its own
 directory inside the OpenCode config directory:
   <config-dir>/plugins/opencode-project-status/tui.js
   <config-dir>/plugins/opencode-project-status/status.js
+  <config-dir>/plugins/opencode-project-status/compose.js
   <config-dir>/plugins/opencode-project-status/runtime.js
   <config-dir>/plugins/opencode-project-status/board.js
 
@@ -96,15 +97,19 @@ function resolveConfigDir(flags, env, action) {
   return join(configHome, "opencode");
 }
 
+function rewriteBoardImport(source, name) {
+  const importRe = /from\s+["']\.\.\/\.\.\/src\/board\.js["'];/;
+  if (!importRe.test(source)) {
+    throw new Error(`Could not find the shared board helper import in opencode/tui/${name}`);
+  }
+  return source.replace(importRe, 'from "./board.js";');
+}
+
 function repoFiles() {
   const here = dirname(fileURLToPath(import.meta.url));
   const repoRoot = resolve(here, "..");
   const statusSource = readFileSync(join(repoRoot, "opencode", "tui", "status.js"), "utf8");
-  const importRe = /from\s+["']\.\.\/\.\.\/src\/board\.js["'];/;
-  if (!importRe.test(statusSource)) {
-    throw new Error("Could not find the shared board helper import in opencode/tui/status.js");
-  }
-  const installedStatus = statusSource.replace(importRe, 'from "./board.js";');
+  const composeSource = readFileSync(join(repoRoot, "opencode", "tui", "compose.js"), "utf8");
   return [
     {
       path: join("plugins", "opencode-project-status", "board.js"),
@@ -112,7 +117,11 @@ function repoFiles() {
     },
     {
       path: join("plugins", "opencode-project-status", "status.js"),
-      content: installedStatus,
+      content: rewriteBoardImport(statusSource, "status.js"),
+    },
+    {
+      path: join("plugins", "opencode-project-status", "compose.js"),
+      content: rewriteBoardImport(composeSource, "compose.js"),
     },
     {
       path: join("plugins", "opencode-project-status", "runtime.js"),

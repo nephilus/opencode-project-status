@@ -1,8 +1,9 @@
 # OpenCode TUI project-status panel (`opencode-project-status`)
 
-`opencode/tui/{plugin.js,status.js,runtime.js}` is a read-only OpenCode V2
+`opencode/tui/{plugin.js,status.js,compose.js,runtime.js}` is an OpenCode V2
 **TUI** plugin that shows ongoing project rows from the shared board in the
-right session pane. `opencode/install-tui.mjs` installs it as its own
+right session pane and provides a separate keyboard composer dialog for
+dispatching a chosen row plus typed input to the active session. `opencode/install-tui.mjs` installs it as its own
 directory, separate from the server board plugin (`opencode/plugin.js` +
 `opencode/install.mjs`, `omp-project-status`), and this feature drives the
 installed copy through a fake TUI host in isolated temp HOME/XDG state.
@@ -60,12 +61,31 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   `opencode-project-status.toggle` (palette title "Toggle project status
   panel", bind `<leader>d`) closes/reopens it, and non-session routes show an
   info toast. Another plugin's panel name renders nothing.
+- `opencode-tui.compose` — global keymap command
+  `opencode-project-status.compose` (title "Compose from project status", group
+  "Project", palette `true`, bind `<leader>v`, distinct from toggle and from
+  host `<leader>p` media binding). On a session route it reads the board, filters
+  to visible rows, and selects one by command argument (row id `#N`/`N` or
+  unique subject prefix) or by `ui.dialog.select` over visible rows (fallback:
+  validated `ui.dialog.prompt` titled "Project row id"). It then opens its own
+  `ui.dialog.prompt` with the row subject as title and placeholder "What do you
+  want to do with this project?", builds
+  `${subject}\nStatus: ${status}\n${description}\n\n${input}`, calls
+  `client.session.generate({ sessionID, prompt })` on `ui.router.current()`,
+  and on success writes only `metadata.lastDispatch = { at, sessionID }` on the
+  chosen row via `writeBoard` (subject, status, description, owner, other
+  metadata keys, and every other row preserved; atomic `0600` board write).
+  Success toast includes the row id. Cancel/empty input shows an info toast and
+  does not call generate; non-session route shows a warning toast and no dialog
+  or generate; generate error shows an error toast and leaves the board
+  unchanged; unknown row argument shows a warning toast and no send.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
   explicit `--target-home` or `--config-dir`; `--target-home` resolves
   `$XDG_CONFIG_HOME/opencode` when set, else `<target-home>/.config/opencode`.
-  It writes `plugins/opencode-project-status/{board.js,status.js,runtime.js,tui.js}`
-  atomically as `0600` files in a `0700` directory and rewrites `status.js`'s
-  source import from `../../src/board.js` to `./board.js`. Reinstall reports
+  It writes
+  `plugins/opencode-project-status/{board.js,status.js,compose.js,runtime.js,tui.js}`
+  atomically as `0600` files in a `0700` directory and rewrites `status.js` and
+  `compose.js` source imports from `../../src/board.js` to `./board.js`. Reinstall reports
   `unchanged`; foreign/modified files are refused. Uninstall removes only
   matching own files and empty directories it leaves, reports `absent` on
   rerun, and leaves server plugin/helper files, unrelated plugin directories,
@@ -82,8 +102,12 @@ Start OpenCode; in a session, the `Project status` panel auto-opens in the
 right pane for the active session and shows each ongoing board row as a
 word-wrapped block with blank lines between projects. Press `<leader>d`
 (default leader `ctrl+x`) or run **Project status: Toggle project status
-panel** from the command palette to close/reopen it. The board is read from the
-shared path resolution above; point `OMP_PROJECT_STATUS_BOARD` or the shared
+panel** from the command palette to close/reopen it. Press `<leader>v` or run
+**Compose from project status** from the command palette to pick a visible
+board row, type in the plugin's own dialog (not the main TUI composer), and
+send the row context plus input to the active session; the row gains
+`metadata.lastDispatch = { at, sessionID }` on success. The board is read from
+the shared path resolution above; point `OMP_PROJECT_STATUS_BOARD` or the shared
 config at the board file. Uninstall with
 `node opencode/install-tui.mjs uninstall --target-home <temp-home>` (or
 `--config-dir`).
@@ -115,18 +139,25 @@ then:
    content preservation, reactive width change back to wide, no trailing
    spaces, missing-theme fallback (same text/bold hierarchy, no hardcoded
    colors), non-matching panel name rendering nothing, missing/malformed
-   boards, reactive board file refresh (watcher), and session-change refresh
-   (watcher disabled), writing board fixtures with the installed `board.js`.
+   boards, reactive board file refresh (watcher), session-change refresh
+   (watcher disabled), and the compose journey with fake `ui.dialog.select`,
+   `ui.dialog.prompt`, and `client.session.generate` capture stubs (select and
+   argument row paths, prompt-fallback row id, payload with subject/status/
+   description/blank/input, `metadata.lastDispatch` update preserving fields,
+   cancel/empty/unknown/non-session/generate-error behavior), writing board
+   fixtures with the installed `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
    sentinels intact, and report `absent` on rerun.
 
-`checks.mjs opencode-tui` asserts step exits, layout/modes/import rewrite,
-install/idempotence, drive output (registration, auto-open/toggle/route,
-styled header/divider/tone/name/detail JSX props and theme colors, filtered/
-ordered wrapped blocks with blank separators and hanging indent, width re-wrap
-without content loss, missing-theme fallback, empty/malformed, watcher/session
-refresh, board modes), and uninstall cleanup/idempotence.
+`checks.mjs opencode-tui` asserts step exits, layout/modes/import rewrite for
+`status.js` and `compose.js`, install/idempotence, drive output (registration,
+compose command keymap metadata and compose dispatch/cancel/non-session/error/
+fallback journeys, auto-open/toggle/route, styled header/divider/tone/name/
+detail JSX props and theme colors, filtered/ordered wrapped blocks with blank
+separators and hanging indent, width re-wrap without content loss,
+missing-theme fallback, empty/malformed, watcher/session refresh, board modes),
+and uninstall cleanup/idempotence.
 
 ## Gotchas
 

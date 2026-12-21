@@ -1,3 +1,10 @@
+import {
+  COMPOSE_COMMAND_ID,
+  COMPOSE_GROUP,
+  COMPOSE_KEYBIND,
+  COMPOSE_TITLE,
+  composeFromProjectStatus,
+} from "./compose.js";
 import { loadTuiRuntime } from "./runtime.js";
 import {
   PANEL_TITLE,
@@ -7,6 +14,13 @@ import {
   sameSnapshot,
   startStatusWatcher,
 } from "./status.js";
+
+export {
+  COMPOSE_COMMAND_ID,
+  COMPOSE_GROUP,
+  COMPOSE_KEYBIND,
+  COMPOSE_TITLE,
+} from "./compose.js";
 
 export const PLUGIN_ID = "opencode-project-status";
 export const PANEL_NAME = "opencode-project-status.board";
@@ -218,6 +232,19 @@ export function createTuiPlugin(options = {}) {
             bind: KEYBIND,
             run() {
               toggleProjectStatusPanel(context);
+            },
+          },
+          {
+            id: COMPOSE_COMMAND_ID,
+            title: COMPOSE_TITLE,
+            group: COMPOSE_GROUP,
+            palette: true,
+            bind: COMPOSE_KEYBIND,
+            run(arg) {
+              return composeFromProjectStatus(context, {
+                ...readOptions(),
+                arg,
+              });
             },
           },
         ],

@@ -69,7 +69,7 @@ test("TUI installer copies its own plugin directory into temp HOME, is idempoten
     const env = envFor(paths);
     const opencodeDir = join(paths.config, "opencode");
     const pluginDir = join(opencodeDir, "plugins", "opencode-project-status");
-    const expectedFiles = ["board.js", "runtime.js", "status.js", "tui.js"];
+    const expectedFiles = ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"];
 
     const first = runInstaller(["install", "--target-home", paths.home], env);
     assert.equal(first.status, 0, first.stderr);
@@ -84,6 +84,16 @@ test("TUI installer copies its own plugin directory into temp HOME, is idempoten
     const statusSource = readFileSync(join(pluginDir, "status.js"), "utf8");
     assert.match(statusSource, /from "\.\/board\.js";/);
     assert.doesNotMatch(statusSource, /\.\.\/\.\.\/src\/board\.js/);
+    const composeSource = readFileSync(join(pluginDir, "compose.js"), "utf8");
+    assert.match(composeSource, /from "\.\/board\.js";/);
+    assert.doesNotMatch(composeSource, /\.\.\/\.\.\/src\/board\.js/);
+    assert.equal(
+      composeSource,
+      readFileSync(join(root, "opencode", "tui", "compose.js"), "utf8").replace(
+        /from "\.\.\/\.\.\/src\/board\.js";/,
+        'from "./board.js";',
+      ),
+    );
     assert.equal(
       readFileSync(join(pluginDir, "board.js"), "utf8"),
       readFileSync(join(root, "src", "board.js"), "utf8"),
@@ -145,7 +155,7 @@ test("TUI uninstall removes only its own files and leaves server plugin, unrelat
 
     const uninstall = runInstaller(["uninstall", "--target-home", paths.home], env);
     assert.equal(uninstall.status, 0, uninstall.stderr);
-    for (const name of ["board.js", "runtime.js", "status.js", "tui.js"]) {
+    for (const name of ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"]) {
       assert.match(uninstall.stdout, new RegExp(`removed .*plugins/opencode-project-status/${name.replace(".", "\\.")}`));
       assert.equal(existsSync(join(pluginDir, name)), false);
     }
@@ -159,7 +169,7 @@ test("TUI uninstall removes only its own files and leaves server plugin, unrelat
     rmSync(unrelatedInsidePluginDir);
     const uninstallEmpty = runInstaller(["uninstall", "--target-home", paths.home], env);
     assert.equal(uninstallEmpty.status, 0, uninstallEmpty.stderr);
-    for (const name of ["board.js", "runtime.js", "status.js", "tui.js"]) {
+    for (const name of ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"]) {
       assert.match(uninstallEmpty.stdout, new RegExp(`absent .*plugins/opencode-project-status/${name.replace(".", "\\.")}`));
     }
     assert.equal(existsSync(pluginDir), false);

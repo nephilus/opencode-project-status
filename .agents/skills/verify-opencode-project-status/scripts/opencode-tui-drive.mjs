@@ -29,6 +29,10 @@ const mod = await import(`${pathToFileURL(pluginPath).href}?drive=${Date.now()}`
 const plugin = mod.default;
 const {
   COMMAND_ID,
+  COMPOSE_COMMAND_ID,
+  COMPOSE_GROUP,
+  COMPOSE_KEYBIND,
+  COMPOSE_TITLE,
   KEYBIND,
   PANEL_NAME,
   PLUGIN_ID,
@@ -37,7 +41,7 @@ const {
 const runtimeMod = await import(pathToFileURL(join(pluginDir, "runtime.js")).href);
 const boardMod = await import(pathToFileURL(join(pluginDir, "board.js")).href);
 const { fallbackRuntime } = runtimeMod;
-const { writeBoard } = boardMod;
+const { readBoard, writeBoard } = boardMod;
 
 function realTheme() {
   return {
@@ -81,9 +85,30 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   const layers = [];
   const toasts = [];
   const openCalls = [];
+  const promptCalls = [];
+  const selectCalls = [];
+  const generateCalls = [];
+  let promptAnswers = Array.isArray(options.promptAnswers) ? [...options.promptAnswers] : [];
+  let selectAnswers = Array.isArray(options.selectAnswers) ? [...options.selectAnswers] : [];
+  let generateError = options.generateError;
   const theme = Object.prototype.hasOwnProperty.call(options, "theme")
     ? options.theme
     : realTheme();
+  const dialog = {
+    async prompt(args) {
+      promptCalls.push(args);
+      const next = promptAnswers.shift();
+      return typeof next === "function" ? next(args) : next;
+    },
+    clear() {},
+  };
+  if (options.select !== false) {
+    dialog.select = async (args) => {
+      selectCalls.push(args);
+      const next = selectAnswers.shift();
+      return typeof next === "function" ? next(args) : next;
+    };
+  }
 
   const ctx = {
     options: {},
@@ -136,6 +161,16 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
           toasts.push(options);
         },
       },
+      dialog,
+    },
+    client: {
+      session: {
+        async generate(args) {
+          generateCalls.push(args);
+          if (generateError) throw generateError;
+          return { text: "ok" };
+        },
+      },
     },
     keymap: {
       layer(factory) {
@@ -150,6 +185,18 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     layers,
     toasts,
     openCalls,
+    promptCalls,
+    selectCalls,
+    generateCalls,
+    setPromptAnswers(next) {
+      promptAnswers = Array.isArray(next) ? [...next] : [];
+    },
+    setSelectAnswers(next) {
+      selectAnswers = Array.isArray(next) ? [...next] : [];
+    },
+    setGenerateError(next) {
+      generateError = next;
+    },
     route,
     setRoute,
     panel: panelState,
@@ -681,6 +728,266 @@ try {
       ]),
     "panel did not refresh on session route change",
   );
+
+  const toggleCommand = host.layers[0].commands.find((item) => item.id === COMMAND_ID);
+  assert(toggleCommand, "toggle command missing after setup");
+  const composeCommand = host.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  assert(composeCommand, "compose command missing");
+  assert(composeCommand.title === COMPOSE_TITLE, "compose title mismatch");
+  assert(composeCommand.group === COMPOSE_GROUP, "compose group mismatch");
+  assert(composeCommand.bind === COMPOSE_KEYBIND, "compose bind mismatch");
+  assert(composeCommand.palette === true, "compose palette flag false");
+  assert(composeCommand.bind !== KEYBIND, "compose bind must differ from toggle bind");
+  logLine(
+    `COMPOSE_COMMAND id=${composeCommand.id} title=${composeCommand.title} group=${composeCommand.group} bind=${composeCommand.bind} palette=${composeCommand.palette}`,
+  );
+
+  const composeBoardPath = join(workDir, "compose-board.json");
+  const composeRows = [
+    {
+      id: 1,
+      subject: "compose-alpha: waiting",
+      status: "pending",
+      description: "alpha detail",
+      owner: "owner-a",
+      metadata: { source: "fixture", keep: "yes" },
+    },
+    {
+      id: 2,
+      subject: "compose-beta: active work",
+      status: "active",
+      description: "beta detail",
+    },
+    { id: 3, subject: "compose-gamma: archived", status: "archived" },
+  ];
+  seedBoard(composeBoardPath, composeRows);
+  const composeEnv = { ...process.env, OMP_PROJECT_STATUS_BOARD: composeBoardPath };
+  const composePlugin = createTuiPlugin({ env: composeEnv, watch: false });
+
+  const composeHost = createHost(
+    { type: "session", sessionID: "verify-session-compose" },
+    42,
+    { selectAnswers: ["2"], promptAnswers: ["finish the beta port"] },
+  );
+  await composePlugin.setup(composeHost.ctx);
+  const compose = composeHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const selectResult = await compose.run();
+  assert(selectResult.ok === true, "compose select flow failed");
+  assert(composeHost.selectCalls.length === 1, "compose did not open dialog.select");
+  assert(
+    composeHost.selectCalls[0].options.length === 2,
+    "compose select options did not exclude archived rows",
+  );
+  assert(
+    composeHost.promptCalls.length === 1 &&
+      composeHost.promptCalls[0].title === "compose-beta: active work" &&
+      composeHost.promptCalls[0].placeholder ===
+        "What do you want to do with this project?",
+    "compose prompt title/placeholder mismatch",
+  );
+  assert(
+    composeHost.generateCalls.length === 1 &&
+      composeHost.generateCalls[0].sessionID === "verify-session-compose" &&
+      composeHost.generateCalls[0].prompt ===
+        "compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port",
+    "compose session.generate call mismatch",
+  );
+  const afterSelectBoard = readBoard(composeBoardPath);
+  const selectedRow = afterSelectBoard.rows.find((row) => row.id === 2);
+  assert(
+    selectedRow.subject === "compose-beta: active work" &&
+      selectedRow.status === "active" &&
+      selectedRow.description === "beta detail" &&
+      selectedRow.metadata.lastDispatch?.sessionID === "verify-session-compose" &&
+      typeof selectedRow.metadata.lastDispatch?.at === "string" &&
+      !Number.isNaN(Date.parse(selectedRow.metadata.lastDispatch.at)),
+    "compose did not update row metadata.lastDispatch while preserving fields",
+  );
+  const untouchedAlpha = afterSelectBoard.rows.find((row) => row.id === 1);
+  assert(
+    untouchedAlpha.subject === "compose-alpha: waiting" &&
+      untouchedAlpha.description === "alpha detail" &&
+      untouchedAlpha.owner === "owner-a" &&
+      JSON.stringify(untouchedAlpha.metadata) ===
+        JSON.stringify({ source: "fixture", keep: "yes" }),
+    "compose clobbered another row",
+  );
+  assert(
+    composeHost.toasts.at(-1)?.variant === "success" &&
+      /#2/.test(composeHost.toasts.at(-1)?.message ?? ""),
+    "compose success toast missing row id",
+  );
+  logJson("COMPOSE_SELECT_JSON", {
+    result: selectResult,
+    selectCalls: composeHost.selectCalls,
+    promptCalls: composeHost.promptCalls,
+    generateCalls: composeHost.generateCalls,
+    toasts: composeHost.toasts,
+  });
+  logJson("COMPOSE_BOARD_JSON", afterSelectBoard);
+
+  composeHost.setPromptAnswers(["arg dispatch"]);
+  const argResult = await compose.run("#1");
+  assert(argResult.ok === true && argResult.rowId === 1, "compose arg flow failed");
+  assert(composeHost.selectCalls.length === 1, "compose arg flow opened a select dialog");
+  assert(
+    composeHost.promptCalls.at(-1).title === "compose-alpha: waiting" &&
+      composeHost.generateCalls.at(-1).prompt ===
+        "compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch",
+    "compose arg flow prompt/generate mismatch",
+  );
+  const afterArgBoard = readBoard(composeBoardPath);
+  const argRow = afterArgBoard.rows.find((row) => row.id === 1);
+  assert(
+    argRow.subject === "compose-alpha: waiting" &&
+      argRow.status === "pending" &&
+      argRow.description === "alpha detail" &&
+      argRow.owner === "owner-a" &&
+      argRow.metadata.source === "fixture" &&
+      argRow.metadata.keep === "yes" &&
+      argRow.metadata.lastDispatch?.sessionID === "verify-session-compose",
+    "compose arg flow did not preserve row fields/metadata",
+  );
+  logJson("COMPOSE_ARG_JSON", {
+    result: argResult,
+    selectCalls: composeHost.selectCalls,
+    promptCalls: composeHost.promptCalls.slice(-1),
+    generateCalls: composeHost.generateCalls.slice(-1),
+    toasts: composeHost.toasts.slice(-1),
+    board: afterArgBoard,
+  });
+
+  const cancelHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-cancel" },
+    42,
+    { selectAnswers: ["1"], promptAnswers: [undefined] },
+  );
+  await composePlugin.setup(cancelHost.ctx);
+  const cancelCommand = cancelHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const cancelResult = await cancelCommand.run();
+  assert(
+    cancelResult.ok === false && cancelResult.reason === "cancelled",
+    "compose cancel did not stop",
+  );
+  assert(cancelHost.generateCalls.length === 0, "compose cancel still called generate");
+  assert(cancelHost.toasts.at(-1)?.variant === "info", "compose cancel toast not info");
+  cancelHost.setSelectAnswers(["1"]);
+  cancelHost.setPromptAnswers(["   "]);
+  const emptyResult = await cancelCommand.run();
+  assert(
+    emptyResult.ok === false && emptyResult.reason === "empty-input",
+    "compose empty input did not stop",
+  );
+  assert(cancelHost.generateCalls.length === 0, "compose empty input still called generate");
+  assert(cancelHost.toasts.at(-1)?.variant === "info", "compose empty toast not info");
+  logJson("COMPOSE_CANCEL_JSON", {
+    cancelResult,
+    emptyResult,
+    promptCalls: cancelHost.promptCalls,
+    generateCalls: cancelHost.generateCalls,
+    toasts: cancelHost.toasts,
+  });
+
+  const noSessionHost = createHost({ type: "home" });
+  await composePlugin.setup(noSessionHost.ctx);
+  const noSessionCommand = noSessionHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const noSessionResult = await noSessionCommand.run("1");
+  assert(
+    noSessionResult.ok === false && noSessionResult.reason === "no-session",
+    "compose non-session route was not rejected",
+  );
+  assert(
+    noSessionHost.selectCalls.length === 0 &&
+      noSessionHost.promptCalls.length === 0 &&
+      noSessionHost.generateCalls.length === 0,
+    "compose non-session route called dialog/generate",
+  );
+  assert(
+    noSessionHost.toasts.at(-1)?.variant === "warning",
+    "compose non-session toast not warning",
+  );
+  logJson("COMPOSE_NOSESSION_JSON", {
+    result: noSessionResult,
+    promptCalls: noSessionHost.promptCalls,
+    selectCalls: noSessionHost.selectCalls,
+    generateCalls: noSessionHost.generateCalls,
+    toasts: noSessionHost.toasts,
+  });
+
+  seedBoard(composeBoardPath, composeRows);
+  const errorHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-error" },
+    42,
+    {
+      selectAnswers: ["1"],
+      promptAnswers: ["will fail"],
+      generateError: new Error("simulated provider failure"),
+    },
+  );
+  await composePlugin.setup(errorHost.ctx);
+  const errorCommand = errorHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const errorBefore = JSON.stringify(readBoard(composeBoardPath));
+  const errorResult = await errorCommand.run();
+  const errorAfter = JSON.stringify(readBoard(composeBoardPath));
+  assert(
+    errorResult.ok === false && errorResult.reason === "generate-error",
+    "compose generate error was not reported",
+  );
+  assert(errorHost.generateCalls.length === 1, "compose error did not attempt generate once");
+  assert(
+    errorHost.toasts.at(-1)?.variant === "error" &&
+      /simulated provider failure/.test(errorHost.toasts.at(-1)?.message ?? ""),
+    "compose generate error toast mismatch",
+  );
+  assert(errorBefore === errorAfter, "compose generate error mutated the board");
+  logLine(`COMPOSE_ERROR_BOARD_UNCHANGED=${errorBefore === errorAfter}`);
+  logJson("COMPOSE_ERROR_JSON", {
+    result: errorResult,
+    generateCalls: errorHost.generateCalls,
+    toasts: errorHost.toasts,
+    board: readBoard(composeBoardPath),
+  });
+
+  const fallbackHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-fallback" },
+    42,
+    { select: false, promptAnswers: ["1", "fallback input"] },
+  );
+  await composePlugin.setup(fallbackHost.ctx);
+  const fallbackCommand = fallbackHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const fallbackResult = await fallbackCommand.run();
+  assert(fallbackResult.ok === true, "compose prompt fallback failed");
+  assert(fallbackHost.selectCalls.length === 0, "compose fallback used select");
+  assert(
+    fallbackHost.promptCalls[0]?.title === "Project row id" &&
+      fallbackHost.promptCalls[1]?.title === "compose-alpha: waiting",
+    "compose fallback prompt titles mismatch",
+  );
+  assert(
+    fallbackHost.generateCalls.length === 1 &&
+      /fallback input$/.test(fallbackHost.generateCalls[0].prompt ?? ""),
+    "compose fallback generate prompt mismatch",
+  );
+  logJson("COMPOSE_FALLBACK_JSON", {
+    result: fallbackResult,
+    promptCalls: fallbackHost.promptCalls,
+    selectCalls: fallbackHost.selectCalls,
+    generateCalls: fallbackHost.generateCalls,
+    toasts: fallbackHost.toasts,
+    board: readBoard(composeBoardPath),
+  });
 
   logLine("DRIVE_OK");
 } catch (error) {

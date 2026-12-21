@@ -433,11 +433,12 @@ function checkOpencodeTui() {
   const installIdemLog = readText(join(logDir, "opencode-tui-install-idempotent.log"));
   const installedModes = readText(join(logDir, "opencode-tui-installed-modes.txt"));
   const installedStatus = readText(join(logDir, "opencode-tui-installed-status.js"));
+  const installedCompose = readText(join(logDir, "opencode-tui-installed-compose.js"));
   const driveLog = readText(join(logDir, "opencode-tui-drive.log"));
   const uninstallLog = readText(join(logDir, "opencode-tui-uninstall.log"));
   const uninstallIdemLog = readText(join(logDir, "opencode-tui-uninstall-idempotent.log"));
   const installedFiles = readText(join(logDir, "opencode-tui-installed-files.txt"));
-  const names = ["board.js", "runtime.js", "status.js", "tui.js"];
+  const names = ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"];
 
   for (const name of [
     "opencode-tui-install",
@@ -462,6 +463,8 @@ function checkOpencodeTui() {
       /^700 \.$/m.test(installedModes) &&
       /from "\.\/board\.js";/.test(installedStatus) &&
       !/\.\.\/\.\.\/src\/board\.js/.test(installedStatus) &&
+      /from "\.\/board\.js";/.test(installedCompose) &&
+      !/\.\.\/\.\.\/src\/board\.js/.test(installedCompose) &&
       installedFiles.includes("./plugins/omp-project-status.js") &&
       installedFiles.includes("./plugins/someone-else/tui.js") &&
       installedFiles.includes("./lib/omp-project-status/board.js"),
@@ -497,6 +500,16 @@ function checkOpencodeTui() {
       /MISSING_THEME_OK=true/.test(driveLog) &&
       /DRIVE_OK/.test(driveLog),
     "installed TUI plugin registered session.panel/app slots and toggle keymap command through fake TUI host",
+  );
+  check(
+    "opencode-tui.compose.command",
+    /^COMPOSE_COMMAND id=opencode-project-status\.compose title=Compose from project status group=Project bind=<leader>v palette=true$/m.test(
+      driveLog,
+    ) &&
+      /KEYMAP mode=global command=opencode-project-status\.toggle bind=<leader>d palette=true/.test(
+        driveLog,
+      ),
+    "compose command registered as a global palette keymap command with a distinct free keybind",
   );
   check(
     "opencode-tui.panel.auto-open.toggle.route",
@@ -778,6 +791,110 @@ function checkOpencodeTui() {
         ]) &&
       cleanSpacing(driveJson("REFRESH_AFTER_JSON")),
     "mounted panel refreshed reactively on board file change and on session route change with styled header and project block spacing",
+  );
+  const composeSelect = driveJson("COMPOSE_SELECT_JSON");
+  const composeBoard = driveJson("COMPOSE_BOARD_JSON");
+  const composeArg = driveJson("COMPOSE_ARG_JSON");
+  const composeCancel = driveJson("COMPOSE_CANCEL_JSON");
+  const composeNoSession = driveJson("COMPOSE_NOSESSION_JSON");
+  const composeError = driveJson("COMPOSE_ERROR_JSON");
+  const composeFallback = driveJson("COMPOSE_FALLBACK_JSON");
+  const composeSelectedRow = composeBoard?.rows?.find((row) => row.id === 2);
+  const composeAlphaRow = composeBoard?.rows?.find((row) => row.id === 1);
+  const composeArgRow = composeArg?.board?.rows?.find((row) => row.id === 1);
+  const composeErrorRow = composeError?.board?.rows?.find((row) => row.id === 1);
+  check(
+    "opencode-tui.compose.select.dispatch",
+    composeSelect?.result?.ok === true &&
+      composeSelect?.selectCalls?.length === 1 &&
+      composeSelect.selectCalls[0].options?.length === 2 &&
+      composeSelect.promptCalls?.[0]?.title === "compose-beta: active work" &&
+      composeSelect.promptCalls?.[0]?.placeholder ===
+        "What do you want to do with this project?" &&
+      composeSelect.generateCalls?.length === 1 &&
+      composeSelect.generateCalls[0].sessionID === "verify-session-compose" &&
+      composeSelect.generateCalls[0].prompt ===
+        "compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port" &&
+      composeSelectedRow?.subject === "compose-beta: active work" &&
+      composeSelectedRow?.status === "active" &&
+      composeSelectedRow?.description === "beta detail" &&
+      composeSelectedRow?.metadata?.lastDispatch?.sessionID ===
+        "verify-session-compose" &&
+      typeof composeSelectedRow?.metadata?.lastDispatch?.at === "string" &&
+      !Number.isNaN(Date.parse(composeSelectedRow.metadata.lastDispatch.at)) &&
+      composeAlphaRow?.subject === "compose-alpha: waiting" &&
+      composeAlphaRow?.description === "alpha detail" &&
+      composeAlphaRow?.owner === "owner-a" &&
+      JSON.stringify(composeAlphaRow?.metadata) ===
+        JSON.stringify({ source: "fixture", keep: "yes" }) &&
+      composeSelect.toasts?.at(-1)?.variant === "success" &&
+      /#2/.test(composeSelect.toasts?.at(-1)?.message ?? ""),
+    "compose dialog select chose a visible row, prompted for its own input, sent subject/status/description plus input to session.generate, and recorded metadata.lastDispatch without clobbering row fields",
+  );
+  check(
+    "opencode-tui.compose.arg.dispatch",
+    composeArg?.result?.ok === true &&
+      composeArg.result.rowId === 1 &&
+      composeArg.selectCalls?.length === 1 &&
+      composeArg.promptCalls?.[0]?.title === "compose-alpha: waiting" &&
+      composeArg.generateCalls?.[0]?.prompt ===
+        "compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch" &&
+      composeArgRow?.subject === "compose-alpha: waiting" &&
+      composeArgRow?.status === "pending" &&
+      composeArgRow?.description === "alpha detail" &&
+      composeArgRow?.owner === "owner-a" &&
+      composeArgRow?.metadata?.source === "fixture" &&
+      composeArgRow?.metadata?.keep === "yes" &&
+      composeArgRow?.metadata?.lastDispatch?.sessionID ===
+        "verify-session-compose",
+    "compose row-id argument selected the row without a select dialog and preserved existing fields and metadata",
+  );
+  check(
+    "opencode-tui.compose.cancel.empty",
+    composeCancel?.cancelResult?.ok === false &&
+      composeCancel.cancelResult.reason === "cancelled" &&
+      composeCancel?.emptyResult?.ok === false &&
+      composeCancel.emptyResult.reason === "empty-input" &&
+      composeCancel?.generateCalls?.length === 0 &&
+      composeCancel?.promptCalls?.length === 2 &&
+      composeCancel?.toasts?.length === 2 &&
+      composeCancel.toasts.every((toast) => toast.variant === "info"),
+    "compose cancel and blank input showed info toasts and never called session.generate",
+  );
+  check(
+    "opencode-tui.compose.nosession",
+    composeNoSession?.result?.ok === false &&
+      composeNoSession.result.reason === "no-session" &&
+      composeNoSession?.promptCalls?.length === 0 &&
+      composeNoSession?.selectCalls?.length === 0 &&
+      composeNoSession?.generateCalls?.length === 0 &&
+      composeNoSession?.toasts?.[0]?.variant === "warning",
+    "compose on a non-session route showed a warning toast and never opened a dialog or sent",
+  );
+  check(
+    "opencode-tui.compose.error.unchanged",
+    composeError?.result?.ok === false &&
+      composeError.result.reason === "generate-error" &&
+      composeError?.generateCalls?.length === 1 &&
+      composeError?.toasts?.[0]?.variant === "error" &&
+      /simulated provider failure/.test(composeError?.toasts?.[0]?.message ?? "") &&
+      /^COMPOSE_ERROR_BOARD_UNCHANGED=true$/m.test(driveLog) &&
+      composeErrorRow?.subject === "compose-alpha: waiting" &&
+      composeErrorRow?.metadata?.lastDispatch === undefined,
+    "compose generate error showed an error toast and left the board unchanged",
+  );
+  check(
+    "opencode-tui.compose.prompt.fallback",
+    composeFallback?.result?.ok === true &&
+      composeFallback?.selectCalls?.length === 0 &&
+      composeFallback?.promptCalls?.[0]?.title === "Project row id" &&
+      composeFallback?.promptCalls?.[1]?.title === "compose-alpha: waiting" &&
+      composeFallback?.generateCalls?.[0]?.sessionID ===
+        "verify-session-compose-fallback" &&
+      /fallback input$/.test(composeFallback?.generateCalls?.[0]?.prompt ?? "") &&
+      composeFallback?.board?.rows?.find((row) => row.id === 1)?.metadata
+        ?.lastDispatch?.sessionID === "verify-session-compose-fallback",
+    "compose fell back to a validated row-id prompt when dialog.select was unavailable",
   );
   check(
     "opencode-tui.board.modes",
