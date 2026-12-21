@@ -6,7 +6,8 @@
  * owned by this repo: it watches the focused dialog editor through
  * `renderer.currentFocusedEditor`, asks the session's current model for a
  * continuation through `client.experimental.generate.text`, and renders ghost
- * text at the cursor cell via an `app` slot overlay plus a modal keymap layer.
+ * text at the cursor cell (inside the custom dialog tree, or via an `app` slot
+ * overlay for the `dialog.prompt` fallback) plus a modal keymap layer.
  *
  * The `opentui:runtime-module:*` imports only resolve inside the OpenCode TUI
  * (bun). When they are unavailable (plain Node tests), suggestions stay off;
@@ -123,7 +124,7 @@ function clipGhost(rest, room) {
   return `${rest.slice(0, room - 1)}…`;
 }
 
-async function loadOpentuiRuntime() {
+export async function loadOpentuiRuntime() {
   let solidRuntime = null;
   let solid = null;
   try {
@@ -139,6 +140,10 @@ async function loadOpentuiRuntime() {
   if (
     typeof solidRuntime?.createElement !== "function" ||
     typeof solidRuntime?.createComponent !== "function" ||
+    typeof solidRuntime?.setProp !== "function" ||
+    typeof solidRuntime?.insertNode !== "function" ||
+    typeof solidRuntime?.insert !== "function" ||
+    typeof solidRuntime?.effect !== "function" ||
     typeof solid?.createSignal !== "function" ||
     !solid?.Show
   ) {
@@ -149,6 +154,11 @@ async function loadOpentuiRuntime() {
     createComponent: solidRuntime.createComponent,
     createSignal: solid.createSignal,
     Show: solid.Show,
+    setProp: solidRuntime.setProp,
+    insertNode: solidRuntime.insertNode,
+    createTextNode: solidRuntime.createTextNode,
+    insert: solidRuntime.insert,
+    effect: solidRuntime.effect,
   };
 }
 
@@ -178,38 +188,124 @@ function getShared(context) {
   return shared;
 }
 
-function createGhostNode(shared) {
-  const runtime = shared.runtime;
-  if (!runtime || !shared.getGhost) return null;
-  const color = shared.context?.theme?.text?.muted;
+/**
+ * Builds the ghost overlay renderable. The host's `createElement(tag)` takes
+ * only the tag name (extra arguments are ignored), so props are applied with
+ * `setProp` and children are attached with `insertNode` — the same calls the
+ * JSX compiler emits for `@opentui/solid` nodes.
+ *
+ * `ghost()` carries screen coordinates; when an origin accessor is provided
+ * (the dialog content root), the overlay is positioned relative to that root
+ * so it paints inside the dialog's own portal tree.
+ */
+export function createGhostNodeFromSignal(runtime, getGhost, options = {}) {
+  if (!runtime || typeof getGhost !== "function") return null;
+  const color = options.color;
+  const origin = options.origin;
+  const zIndex = options.zIndex ?? 1000;
   return runtime.createComponent(runtime.Show, {
     get when() {
-      return shared.getGhost();
+      return getGhost();
     },
-    children: (accessor) => {
-      const ghost = typeof accessor === "function" ? accessor() : accessor;
-      if (!ghost) return null;
-      return runtime.createElement("box", {
-        position: "absolute",
-        height: 1,
-        zIndex: 1000,
-        left: ghost.x,
-        top: ghost.y,
-        children: runtime.createElement("text", {
-          wrapMode: "none",
-          ...(color ? { fg: color } : {}),
-          children: ghost.text,
-        }),
-      });
+    // The Show children function is called with an accessor by Solid, but the
+    // accessor throws once `when` turns falsy (host solid-js Show at
+    // /usr/lib/opencode/opencode 173296392: `if(!En(n))throw _e("Show")`).
+    // Never capture it inside another reactive effect: read the raw ghost
+    // signal instead so hiding the ghost on the next keystroke cannot throw
+    // into the plugin dialog error boundary and clear the dialog.
+    children: () => {
+      const box = runtime.createElement("box");
+      const text = runtime.createElement("text");
+      runtime.insertNode(box, text);
+      runtime.setProp(box, "position", "absolute");
+      runtime.setProp(box, "height", 1);
+      runtime.setProp(box, "zIndex", zIndex);
+      runtime.setProp(box, "left", 0);
+      runtime.setProp(box, "top", 0);
+      runtime.setProp(text, "wrapMode", "none");
+      if (color) runtime.setProp(text, "fg", color);
+      const applyPosition = () => {
+        const ghost = getGhost();
+        if (!ghost) return;
+        let x = ghost.x;
+        let y = ghost.y;
+        if (typeof origin === "function") {
+          const base = origin();
+          if (base && Number.isFinite(base.x) && Number.isFinite(base.y)) {
+            x -= base.x;
+            y -= base.y;
+          }
+        }
+        runtime.setProp(box, "left", x);
+        runtime.setProp(box, "top", y);
+      };
+      applyPosition();
+      if (typeof runtime.insert === "function") {
+        runtime.insert(text, () => {
+          const ghost = getGhost();
+          return ghost ? ghost.text : "";
+        });
+      } else if (typeof runtime.createTextNode === "function") {
+        const ghost = getGhost();
+        runtime.insertNode(text, runtime.createTextNode(ghost ? ghost.text : ""));
+      }
+      if (typeof runtime.effect === "function") {
+        runtime.effect(() => {
+          applyPosition();
+        });
+      }
+      return box;
     },
   });
 }
 
+function createGhostNode(shared) {
+  const runtime = shared.runtime;
+  if (!runtime || !shared.getGhost) return null;
+  return createGhostNodeFromSignal(runtime, shared.getGhost, {
+    color: shared.context?.theme?.text?.muted,
+  });
+}
+
+/**
+ * Builds the ghost overlay node for the compose dialog's own tree. The dialog
+ * content renders in the dialog portal, above the app slot, so the ghost must
+ * be a sibling of the dialog's textarea rather than an app-slot overlay.
+ */
+export function createDialogGhostNode(context) {
+  const shared = STALE_SHARED.get(context);
+  if (!shared?.runtime || !shared.getGhost) return null;
+  return createGhostNodeFromSignal(shared.runtime, shared.getGhost, {
+    color: shared.context?.theme?.text?.muted,
+    origin: () =>
+      typeof shared.dialogOrigin === "function" ? shared.dialogOrigin() : shared.dialogOrigin,
+    zIndex: 1000,
+  });
+}
+
+export function setDialogGhostOrigin(context, origin) {
+  const shared = STALE_SHARED.get(context);
+  if (shared) shared.dialogOrigin = origin;
+}
+
+export function awaitSuggestionRuntime(context, options) {
+  return registerShared(context, options);
+}
+
+export function resolveSuggestionRuntime(context, options) {
+  return resolveRuntime(context, options);
+}
+
 function suggestionLayer(shared) {
+  // Read the ghost signal unconditionally. The host keymap layer effect only
+  // tracks signals that were actually read (host `hn`/`gH`), so short-circuiting
+  // on `shared.active` before the ghost read leaves the layer permanently
+  // disabled when registration happens before the controller starts.
+  const ghost = shared.getGhost?.();
   return {
     mode: "modal",
     priority: 10,
-    enabled: Boolean(shared.active?.isOpen() && shared.getGhost?.()),
+    enabled: Boolean(ghost),
     commands: [
       {
         id: SUGGEST_ACCEPT_COMMAND_ID,
@@ -247,7 +343,9 @@ function registerShared(context, options) {
     shared.getGhost = getGhost;
     shared.setGhost = setGhost;
     const disposers = [];
-    if (typeof context?.ui?.slot === "function") {
+    const useDialogOverlay =
+      options?.overlayMode === "dialog" || context?.suggestionOverlayMode === "dialog";
+    if (!useDialogOverlay && typeof context?.ui?.slot === "function") {
       const unregister = context.ui.slot({
         append: "app",
         render: () => createGhostNode(shared),
@@ -300,8 +398,10 @@ export function createSuggestionController(context, row, options = {}) {
   };
   const hide = () => {
     suggestion = null;
+    lastPainted = null;
     shared.setGhost?.(undefined);
   };
+  let lastPainted = null;
   const paint = () => {
     if (!suggestion) {
       hide();
@@ -318,6 +418,18 @@ export function createSuggestionController(context, row, options = {}) {
       hide();
       return;
     }
+    // The poll re-paints every tick; only push a new signal value when the
+    // ghost actually moved or changed. A fresh object per tick would re-run every
+    // reactive consumer (including the keymap layer) every 80 ms.
+    if (
+      lastPainted &&
+      lastPainted.x === cell.x &&
+      lastPainted.y === cell.y &&
+      lastPainted.text === text
+    ) {
+      return;
+    }
+    lastPainted = { x: cell.x, y: cell.y, text };
     shared.setGhost?.({ x: cell.x, y: cell.y, text });
   };
 
@@ -356,6 +468,9 @@ export function createSuggestionController(context, row, options = {}) {
       timer = null;
       void requestCompletion(text, ed);
     }, delay);
+    queueMicrotask(() => {
+      if (!stopped) tick();
+    });
   };
 
   const tick = () => {
@@ -442,6 +557,12 @@ export function createSuggestionController(context, row, options = {}) {
     if (shared.active === controller) shared.active = null;
   };
 
+  // Called by the custom dialog textarea's onContentChange hook so the ghost
+  // hides/updates on the keystroke instead of waiting for the next poll tick.
+  const refresh = () => {
+    if (!stopped) tick();
+  };
+
   const controller = {
     start() {
       if (stopped) return;
@@ -457,6 +578,7 @@ export function createSuggestionController(context, row, options = {}) {
       if (typeof pollTimer?.unref === "function") pollTimer.unref();
     },
     stop,
+    refresh,
     acceptAll,
     acceptWord,
     dismiss,

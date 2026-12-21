@@ -1,0 +1,8 @@
+absent /tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode/plugins/opencode-project-status/compose.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode/plugins/opencode-project-status/compose-dialog.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode/plugins/opencode-project-status/suggest.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+absent /tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261221-board-composer-dialog/opencode-tui/config/opencode

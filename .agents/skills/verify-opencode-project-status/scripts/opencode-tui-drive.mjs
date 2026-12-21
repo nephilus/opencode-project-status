@@ -70,27 +70,250 @@ function createDriveEditor() {
   };
 }
 
-function createDriveSuggestionRuntime() {
+// Minimal reactive tracking shared by the fake runtime and fake host layers,
+// matching Solid's effect dependency tracking so a layer factory that
+// short-circuits a signal read stays disabled like it does in the real host.
+const DRIVE_TRACKER = { current: null };
+
+function createDriveTrackedSignal(initial) {
+  let value = initial;
+  const subscribers = new Set();
+  const get = () => {
+    if (DRIVE_TRACKER.current) DRIVE_TRACKER.current.deps.add(subscribers);
+    return value;
+  };
+  const set = (next) => {
+    const nextValue = typeof next === "function" ? next(value) : next;
+    if (Object.is(nextValue, value)) return;
+    value = nextValue;
+    for (const run of [...subscribers]) run();
+  };
+  return [get, set];
+}
+
+function createDriveTrackedEffect(fn) {
+  let deps = new Set();
+  let disposed = false;
+  const run = () => {
+    if (disposed) return;
+    for (const subscribers of deps) subscribers.delete(run);
+    deps = new Set();
+    const previous = DRIVE_TRACKER.current;
+    const record = { deps };
+    DRIVE_TRACKER.current = record;
+    try {
+      fn();
+    } finally {
+      DRIVE_TRACKER.current = previous;
+      for (const subscribers of record.deps) subscribers.add(run);
+    }
+  };
+  run();
+  return () => {
+    disposed = true;
+    for (const subscribers of deps) subscribers.delete(run);
+    deps.clear();
+  };
+}
+
+function createDriveTrackedLayer(factory) {
+  const record = { value: undefined };
+  let dispose = () => {};
+  dispose = createDriveTrackedEffect(() => {
+    record.value = factory();
+  });
+  return { get: () => record.value, dispose };
+}
+
+function createDriveDialogRuntime() {
   const Show = Symbol("Show");
+  const createNode = (type) => {
+    if (type === "textarea") {
+      return {
+        type,
+        props: {},
+        plainText: "",
+        x: 60,
+        y: 12,
+        width: 50,
+        visualCursor: { visualCol: 0, visualRow: 0 },
+        isDestroyed: false,
+        focused: false,
+        focusCalls: 0,
+        setText(text) {
+          this.plainText = String(text);
+          this.visualCursor = { visualCol: this.plainText.length, visualRow: 0 };
+        },
+        gotoLineEnd() {
+          this.visualCursor = { visualCol: this.plainText.length, visualRow: 0 };
+        },
+        gotoBufferEnd() {
+          this.gotoLineEnd();
+        },
+        focus() {
+          this.focused = true;
+          this.focusCalls += 1;
+        },
+      };
+    }
+    return { type, props: {} };
+  };
   return {
     Show,
     createSignal(initial) {
-      let value = initial;
-      return [
-        () => value,
-        (next) => {
-          value = typeof next === "function" ? next(value) : next;
-        },
-      ];
+      return createDriveTrackedSignal(initial);
     },
-    createElement(type, props) {
-      return { type, props };
+    createElement(type) {
+      return createNode(type);
+    },
+    setProp(node, name, value) {
+      node.props[name] = value;
+      return value;
+    },
+    createTextNode(value) {
+      return { type: "#text", props: { nodeValue: value } };
+    },
+    insertNode(parent, child) {
+      if (parent.props.children === undefined) {
+        parent.props.children = child;
+      } else if (Array.isArray(parent.props.children)) {
+        parent.props.children.push(child);
+      } else {
+        parent.props.children = [parent.props.children, child];
+      }
+    },
+    insert(parent, child) {
+      if (typeof child === "function") {
+        parent.props.reactiveChildren = child;
+        const textNode = this.createTextNode(child() ?? "");
+        this.insertNode(parent, textNode);
+        createDriveTrackedEffect(() => {
+          textNode.props.nodeValue = child() ?? "";
+        });
+        return;
+      }
+      if (child && typeof child === "object") {
+        this.insertNode(parent, child);
+        return;
+      }
+      this.insertNode(parent, this.createTextNode(child));
+    },
+    effect(fn) {
+      return createDriveTrackedEffect(fn);
+    },
+    createComponent(component, props) {
+      if (component === Show) return { type: "show", props };
+      return typeof component === "function" ? component(props) : null;
+    },
+  };
+}
+
+function materializeDialogShows(node) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "show") {
+    const when = node.props.when;
+    if (when) {
+      if (!node.child) {
+        const accessor = () => {
+          const value = node.props.when;
+          if (!value) throw new Error("Show accessor read after falsy");
+          return value;
+        };
+        node.child = node.props.children(accessor);
+      }
+      materializeDialogShows(node.child);
+    } else {
+      node.child = null;
+    }
+    return;
+  }
+  const children = node.props?.children;
+  if (Array.isArray(children)) {
+    for (const child of children) materializeDialogShows(child);
+  } else if (children) {
+    materializeDialogShows(children);
+  }
+}
+
+function flattenDialogNodes(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  if (node.type === "show") {
+    if (node.child) flattenDialogNodes(node.child, out);
+    return out;
+  }
+  out.push(node);
+  const children = node.props?.children;
+  if (Array.isArray(children)) {
+    for (const child of children) flattenDialogNodes(child, out);
+  } else if (children) {
+    flattenDialogNodes(children, out);
+  }
+  return out;
+}
+
+function findDialogNode(root, predicate) {
+  materializeDialogShows(root);
+  return flattenDialogNodes(root).find(predicate);
+}
+
+function createDriveSuggestionRuntime() {
+  const Show = Symbol("Show");
+  // Mirrors the real @opentui/solid runtime-module contract: createElement takes
+  // only a tag name (extra args ignored), props come from setProp, and children
+  // are attached with insertNode / insert / createTextNode.
+  return {
+    Show,
+    createSignal(initial) {
+      return createDriveTrackedSignal(initial);
+    },
+    createElement(type) {
+      return { type, props: {} };
+    },
+    setProp(node, name, value) {
+      node.props[name] = value;
+      return value;
+    },
+    createTextNode(value) {
+      return { type: "#text", props: { nodeValue: value } };
+    },
+    insertNode(parent, child) {
+      if (parent.props.children === undefined) {
+        parent.props.children = child;
+      } else if (Array.isArray(parent.props.children)) {
+        parent.props.children.push(child);
+      } else {
+        parent.props.children = [parent.props.children, child];
+      }
+    },
+    insert(parent, child) {
+      if (typeof child === "function") {
+        parent.props.reactiveChildren = child;
+        const textNode = this.createTextNode(child() ?? "");
+        this.insertNode(parent, textNode);
+        createDriveTrackedEffect(() => {
+          textNode.props.nodeValue = child() ?? "";
+        });
+        return;
+      }
+      if (child && typeof child === "object") {
+        this.insertNode(parent, child);
+        return;
+      }
+      this.insertNode(parent, this.createTextNode(child));
+    },
+    effect(fn) {
+      return createDriveTrackedEffect(fn);
     },
     createComponent(component, props) {
       if (component === Show) {
         const when = props.when;
         if (!when) return null;
-        return props.children(() => props.when);
+        const accessor = () => {
+          const value = props.when;
+          if (!value) throw new Error("Show accessor read after falsy");
+          return value;
+        };
+        return props.children(accessor);
       }
       return typeof component === "function" ? component(props) : null;
     },
@@ -145,6 +368,7 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   const generateCalls = [];
   const experimentalGenerateCalls = [];
   const layerFactories = [];
+  const dialogState = { shown: null, onClose: null, showCalls: 0, clearCalls: 0 };
   const editor = createDriveEditor();
   const renderer = { currentFocusedEditor: undefined };
   let pendingPrompt = null;
@@ -154,7 +378,22 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   const theme = Object.prototype.hasOwnProperty.call(options, "theme")
     ? options.theme
     : realTheme();
-  const dialog = { clear() {} };
+  const dialog = {
+    clear() {
+      dialogState.clearCalls += 1;
+      const onClose = dialogState.onClose;
+      dialogState.onClose = null;
+      if (onClose) onClose();
+    },
+  };
+  if (options.dialogShow) {
+    dialog.show = (callback, onClose) => {
+      dialogState.showCalls += 1;
+      dialogState.onClose = onClose ?? null;
+      dialogState.shown = callback();
+    };
+    dialog.set = () => {};
+  }
   if (options.prompt !== false) {
     dialog.prompt = async (args) => {
       promptCalls.push(args);
@@ -288,8 +527,10 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     },
     keymap: {
       layer(factory) {
-        layerFactories.push(factory);
-        layers.push(factory());
+        const layer = createDriveTrackedLayer(factory);
+        layerFactories.push(layer.get);
+        layers.push(layer.get);
+        return layer.dispose;
       },
     },
   };
@@ -306,6 +547,7 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     generateCalls,
     experimentalGenerateCalls,
     layerFactories,
+    dialogState,
     editor,
     renderer,
     typeEditor(text) {
@@ -382,6 +624,35 @@ function suggestionLayer(host) {
     ) {
       return layer;
     }
+  }
+  return undefined;
+}
+
+function dialogControls(host) {
+  const root = host.dialogState.shown;
+  assert(root, "dialog.show must have rendered an element");
+  materializeDialogShows(root);
+  const textarea = findDialogNode(root, (node) => node.type === "textarea");
+  assert(textarea, "custom compose dialog must contain a textarea");
+  return { root, textarea };
+}
+
+function dialogLayerCommand(host, commandId) {
+  for (let index = host.layerFactories.length - 1; index >= 0; index -= 1) {
+    const layer = host.layerFactories[index]();
+    if (!layer || !Array.isArray(layer.commands)) continue;
+    const command = layer.commands.find((item) => item.id === commandId);
+    if (command) return { layer, command };
+  }
+  return undefined;
+}
+
+function dialogEscapeLayer(host) {
+  for (let index = host.layerFactories.length - 1; index >= 0; index -= 1) {
+    const layer = host.layerFactories[index]();
+    if (!layer || !Array.isArray(layer.commands)) continue;
+    const command = layer.commands.find((item) => item.bind === "escape");
+    if (command) return { layer, command };
   }
   return undefined;
 }
@@ -564,10 +835,10 @@ try {
       .join(",")}`,
   );
   assert(host.layers.length === 1, "expected one keymap layer");
-  const command = host.layers[0].commands.find((item) => item.id === COMMAND_ID);
+  const command = host.layers[0]().commands.find((item) => item.id === COMMAND_ID);
   assert(command, "toggle command missing");
   logLine(
-    `KEYMAP mode=${host.layers[0].mode} command=${command.id} bind=${command.bind} palette=${command.palette}`,
+    `KEYMAP mode=${host.layers[0]().mode} command=${command.id} bind=${command.bind} palette=${command.palette}`,
   );
   assert(command.bind === KEYBIND && command.palette === true, "keymap binding mismatch");
 
@@ -899,9 +1170,9 @@ try {
     "panel did not refresh on session route change",
   );
 
-  const toggleCommand = host.layers[0].commands.find((item) => item.id === COMMAND_ID);
+  const toggleCommand = host.layers[0]().commands.find((item) => item.id === COMMAND_ID);
   assert(toggleCommand, "toggle command missing after setup");
-  const composeCommand = host.layers[0].commands.find(
+  const composeCommand = host.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   assert(composeCommand, "compose command missing");
@@ -942,7 +1213,7 @@ try {
     { selectAnswers: ["2"], promptAnswers: ["finish the beta port"] },
   );
   await composePlugin.setup(composeHost.ctx);
-  const compose = composeHost.layers[0].commands.find(
+  const compose = composeHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const selectResult = await compose.run();
@@ -1063,7 +1334,7 @@ try {
     { selectAnswers: ["1"], promptAnswers: [undefined] },
   );
   await composePlugin.setup(cancelHost.ctx);
-  const cancelCommand = cancelHost.layers[0].commands.find(
+  const cancelCommand = cancelHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const cancelResult = await cancelCommand.run();
@@ -1103,7 +1374,7 @@ try {
     { selectAnswers: ["99"] },
   );
   await composePlugin.setup(unmatchedHost.ctx);
-  const unmatchedCommand = unmatchedHost.layers[0].commands.find(
+  const unmatchedCommand = unmatchedHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const unmatchedBefore = JSON.stringify(readBoard(composeBoardPath));
@@ -1143,7 +1414,7 @@ try {
     { select: false, prompt: false },
   );
   await composePlugin.setup(noDialogHost.ctx);
-  const noDialogCommand = noDialogHost.layers[0].commands.find(
+  const noDialogCommand = noDialogHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const noDialogResult = await noDialogCommand.run();
@@ -1173,7 +1444,7 @@ try {
 
   const noSessionHost = createHost({ type: "home" });
   await composePlugin.setup(noSessionHost.ctx);
-  const noSessionCommand = noSessionHost.layers[0].commands.find(
+  const noSessionCommand = noSessionHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const noSessionResult = await noSessionCommand.run("1");
@@ -1212,7 +1483,7 @@ try {
     },
   );
   await composePlugin.setup(errorHost.ctx);
-  const errorCommand = errorHost.layers[0].commands.find(
+  const errorCommand = errorHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const errorBefore = JSON.stringify(readBoard(composeBoardPath));
@@ -1245,7 +1516,7 @@ try {
     { select: false, promptAnswers: ["1", "fallback input"] },
   );
   await composePlugin.setup(fallbackHost.ctx);
-  const fallbackCommand = fallbackHost.layers[0].commands.find(
+  const fallbackCommand = fallbackHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const fallbackResult = await fallbackCommand.run();
@@ -1284,7 +1555,7 @@ try {
     },
   );
   await composePlugin.setup(noPromptApiHost.ctx);
-  const noPromptApiCommand = noPromptApiHost.layers[0].commands.find(
+  const noPromptApiCommand = noPromptApiHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const noPromptApiBefore = JSON.stringify(readBoard(composeBoardPath));
@@ -1337,7 +1608,7 @@ try {
     },
   );
   await composePlugin.setup(suggestHost.ctx);
-  const suggestCommand = suggestHost.layers[0].commands.find(
+  const suggestCommand = suggestHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );
   const suggestRun = suggestCommand.run();
@@ -1362,6 +1633,7 @@ try {
   await waitFor(() => ghostNode(suggestHost));
   const ghostBox = ghostNode(suggestHost);
   const ghostText = ghostBox.props.children;
+  const ghostTextValue = ghostText.props.children.props.nodeValue;
   const activeLayer = suggestionLayer(suggestHost);
   assert(
     ghostBox.props.position === "absolute" &&
@@ -1370,7 +1642,7 @@ try {
       ghostBox.props.left === suggestHost.editor.x + "finish the beta".length &&
       ghostBox.props.top === suggestHost.editor.y &&
       ghostText.props.wrapMode === "none" &&
-      ghostText.props.children === " port",
+      ghostTextValue === " port",
     "compose suggestion ghost text/position mismatch",
   );
   assert(
@@ -1388,7 +1660,7 @@ try {
     `COMPOSE_SUGGEST_REQUEST model=${suggestModel.providerID}/${suggestModel.id} variant=${suggestModel.variant} promptHasRowContext=true promptHasDraft=true`,
   );
   logLine(
-    `COMPOSE_SUGGEST_GHOST text=${JSON.stringify(ghostText.props.children)} left=${ghostBox.props.left} top=${ghostBox.props.top} fg=${ghostText.props.fg} layerEnabled=${activeLayer.enabled}`,
+    `COMPOSE_SUGGEST_GHOST text=${JSON.stringify(ghostTextValue)} left=${ghostBox.props.left} top=${ghostBox.props.top} fg=${ghostText.props.fg} layerEnabled=${activeLayer.enabled}`,
   );
   assert(acceptCommand.run() === true, "compose suggestion tab accept did not handle");
   assert(
@@ -1418,7 +1690,7 @@ try {
     promptHasRowContext: /compose-beta: active work/.test(suggestCall.args.prompt),
     promptHasDraft: /finish the beta/.test(suggestCall.args.prompt),
     ghost: {
-      text: ghostText.props.children,
+      text: ghostTextValue,
       left: ghostBox.props.left,
       top: ghostBox.props.top,
       fg: ghostText.props.fg,
@@ -1436,6 +1708,308 @@ try {
     sessionPromptCalls: suggestHost.sessionPromptCalls.slice(-1),
     generateCalls: suggestHost.generateCalls.length,
     experimentalGenerateCalls: suggestHost.experimentalGenerateCalls.map(
+      (call) => call.args,
+    ),
+  });
+
+  // Custom compose dialog: the suggestion ghost lives in the dialog tree, so
+  // Tab accept, word accept, Esc dismiss, space typing, and Enter submit all
+  // exercise the custom dialog's keymap layers and reactive tree.
+  seedBoard(composeBoardPath, composeRows);
+  const dialogRuntime = createDriveDialogRuntime();
+  const dialogHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-dialog" },
+    42,
+    {
+      selectAnswers: ["2"],
+      prompt: false,
+      dialogShow: true,
+      suggestionRuntime: dialogRuntime,
+      contextOptions: { autocompleteDelay: 10 },
+      sessionModel: {
+        providerID: "verify-provider",
+        modelID: "verify-model",
+        variant: "fast",
+      },
+      generateTextResult: { text: "finish the beta port now" },
+    },
+  );
+  await composePlugin.setup(dialogHost.ctx);
+  const dialogComposeCommand = dialogHost.layers[0]().commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  assert(dialogComposeCommand, "compose command missing on custom dialog host");
+  const dialogRun = dialogComposeCommand.run();
+  await waitFor(
+    () => dialogHost.dialogState.showCalls === 1 && dialogHost.dialogState.shown,
+  );
+  assert(dialogHost.promptCalls.length === 0, "custom dialog must not call dialog.prompt");
+  const firstControls = dialogControls(dialogHost);
+  const dialogRoot = firstControls.root;
+  const dialogTextarea = firstControls.textarea;
+  assert(dialogRoot.type === "box", "custom dialog root must be a box");
+  assert(dialogRoot.props.flexDirection === "column", "custom dialog root must be a column");
+  assert(dialogTextarea.props.height === 1, "dialog textarea must be single-line");
+  assert(dialogTextarea.props.wrapMode === "none", "dialog textarea wrapMode must be none");
+  assert(
+    dialogTextarea.props.placeholder === "What do you want to do with this project?",
+    "dialog textarea placeholder mismatch",
+  );
+  dialogRoot.x = 20;
+  dialogRoot.y = 5;
+  dialogTextarea.x = 60;
+  dialogTextarea.y = 12;
+  dialogTextarea.width = 50;
+  dialogHost.renderer.currentFocusedEditor = dialogTextarea;
+  await waitFor(() => dialogTextarea.focusCalls > 0);
+  assert(dialogTextarea.focused === true, "dialog textarea was not focused after layout");
+  logLine(
+    `COMPOSE_DIALOG_OPEN showCalls=${dialogHost.dialogState.showCalls} focused=true clearCalls=${dialogHost.dialogState.clearCalls}`,
+  );
+
+  dialogTextarea.plainText = "finish the beta";
+  dialogTextarea.gotoLineEnd();
+  dialogTextarea.props.onContentChange?.();
+  await waitFor(() => dialogHost.experimentalGenerateCalls.length === 1);
+  const dialogCall = dialogHost.experimentalGenerateCalls[0];
+  assert(
+    dialogCall.args.model.providerID === "verify-provider" &&
+      dialogCall.args.model.id === "verify-model" &&
+      dialogCall.args.model.variant === "fast",
+    "custom dialog suggestion did not use the session model ref",
+  );
+  assert(
+    /compose-beta: active work/.test(dialogCall.args.prompt) &&
+      /finish the beta/.test(dialogCall.args.prompt),
+    "custom dialog suggestion prompt missing row context or draft",
+  );
+  await waitFor(
+    () =>
+      suggestionLayer(dialogHost)?.enabled === true &&
+      Boolean(
+        findDialogNode(
+          dialogRoot,
+          (node) => node.type === "box" && node.props.position === "absolute",
+        ),
+      ),
+  );
+  const dialogGhostBox = findDialogNode(
+    dialogRoot,
+    (node) => node.type === "box" && node.props.position === "absolute",
+  );
+  const dialogGhostText = findDialogNode(dialogGhostBox, (node) => node.type === "text");
+  const expectedGhostLeft = 60 + "finish the beta".length - 20;
+  assert(
+    dialogGhostBox.props.height === 1 &&
+      dialogGhostBox.props.zIndex === 1000 &&
+      dialogGhostBox.props.left === expectedGhostLeft &&
+      dialogGhostBox.props.top === 7,
+    "custom dialog ghost position relative to dialog root mismatch",
+  );
+  assert(
+    dialogGhostText.props.wrapMode === "none" &&
+      dialogGhostText.props.fg === "#9398a2" &&
+      dialogGhostText.props.reactiveChildren?.() === " port now",
+    "custom dialog ghost text/theme mismatch",
+  );
+  const dialogSuggestLayer = suggestionLayer(dialogHost);
+  assert(
+    dialogSuggestLayer.mode === "modal" &&
+      dialogSuggestLayer.priority === 10 &&
+      dialogSuggestLayer.enabled === true,
+    "custom dialog suggestion layer was not enabled while ghost visible",
+  );
+  const dialogAcceptCommand = dialogSuggestLayer.commands.find(
+    (command) => command.id === suggestMod.SUGGEST_ACCEPT_COMMAND_ID,
+  );
+  assert(dialogAcceptCommand?.bind === "tab", "custom dialog tab accept bind mismatch");
+  assert(dialogAcceptCommand.run() === true, "custom dialog tab accept did not handle");
+  assert(
+    dialogTextarea.plainText === "finish the beta port now",
+    "custom dialog tab accept did not set textarea text",
+  );
+  assert(
+    findDialogNode(dialogRoot, (node) => node.type === "box" && node.props.position === "absolute") ===
+      undefined,
+    "custom dialog ghost stayed mounted after Tab accept",
+  );
+  assert(
+    suggestionLayer(dialogHost).enabled === false,
+    "custom dialog suggestion layer stayed enabled after Tab accept",
+  );
+  logLine(
+    `COMPOSE_DIALOG_TAB text=${JSON.stringify(dialogTextarea.plainText)} ghostHidden=true layerEnabled=${suggestionLayer(dialogHost).enabled}`,
+  );
+
+  // Word accept with remainder.
+  dialogTextarea.plainText = "finish the beta";
+  dialogTextarea.gotoLineEnd();
+  dialogTextarea.props.onContentChange?.();
+  await waitFor(
+    () =>
+      dialogHost.experimentalGenerateCalls.length >= 2 &&
+      suggestionLayer(dialogHost)?.enabled === true &&
+      Boolean(
+        findDialogNode(
+          dialogRoot,
+          (node) =>
+            node.type === "text" && node.props.reactiveChildren?.() === " port now",
+        ),
+      ),
+  );
+  const wordLayer = suggestionLayer(dialogHost);
+  const dialogWordCommand = wordLayer.commands.find(
+    (command) => command.id === suggestMod.SUGGEST_ACCEPT_WORD_COMMAND_ID,
+  );
+  assert(dialogWordCommand?.bind === "alt+right,alt+f,ctrl+right", "word accept bind mismatch");
+  assert(dialogWordCommand.run() === true, "custom dialog word accept did not handle");
+  assert(
+    dialogTextarea.plainText === "finish the beta port ",
+    "custom dialog word accept did not set one word plus trailing space",
+  );
+  const dialogRemainder = findDialogNode(
+    dialogRoot,
+    (node) => node.type === "text" && node.props.reactiveChildren?.() === "now",
+  );
+  assert(dialogRemainder, "custom dialog word accept did not keep the remainder ghost");
+  assert(suggestionLayer(dialogHost).enabled === true, "remainder ghost layer should stay enabled");
+  logLine(
+    `COMPOSE_DIALOG_WORD text=${JSON.stringify(dialogTextarea.plainText)} remainder=${JSON.stringify(dialogRemainder.props.reactiveChildren?.())} layerEnabled=${suggestionLayer(dialogHost).enabled}`,
+  );
+
+  // Esc dismisses the suggestion without closing the dialog.
+  const dismissCommand = suggestionLayer(dialogHost).commands.find(
+    (command) => command.id === suggestMod.SUGGEST_DISMISS_COMMAND_ID,
+  );
+  assert(dismissCommand?.bind === "escape", "dismiss bind mismatch");
+  assert(dismissCommand.run() === true, "custom dialog escape dismiss did not handle");
+  assert(
+    dialogHost.dialogState.clearCalls === 0,
+    "escape dismiss closed the custom dialog",
+  );
+  assert(dialogHost.dialogState.shown, "custom dialog content disappeared after escape dismiss");
+  assert(
+    dialogControls(dialogHost).textarea === dialogTextarea,
+    "custom dialog textarea disappeared after escape dismiss",
+  );
+  assert(
+    findDialogNode(dialogRoot, (node) => node.type === "box" && node.props.position === "absolute") ===
+      undefined,
+    "custom dialog ghost stayed mounted after escape dismiss",
+  );
+  logLine(
+    `COMPOSE_DIALOG_ESC cleared=${dialogHost.dialogState.clearCalls} dialogOpen=${Boolean(dialogHost.dialogState.shown)} layerEnabled=${suggestionLayer(dialogHost).enabled}`,
+  );
+
+  // A fresh ghost, then typing a space must hide it without crashing/closing.
+  dialogTextarea.plainText = "finish the beta";
+  dialogTextarea.gotoLineEnd();
+  dialogTextarea.props.onContentChange?.();
+  await waitFor(
+    () =>
+      dialogHost.experimentalGenerateCalls.length >= 3 &&
+      suggestionLayer(dialogHost)?.enabled === true,
+  );
+  dialogTextarea.plainText = "finish the beta ";
+  dialogTextarea.gotoLineEnd();
+  dialogTextarea.props.onContentChange?.();
+  assert(
+    dialogHost.dialogState.clearCalls === 0,
+    "typing space cleared the custom dialog",
+  );
+  assert(
+    suggestionLayer(dialogHost).enabled === false,
+    "typing space left the suggestion layer enabled",
+  );
+  assert(
+    findDialogNode(dialogRoot, (node) => node.type === "box" && node.props.position === "absolute") ===
+      undefined,
+    "typing space left the ghost box mounted",
+  );
+  assert(dialogHost.dialogState.shown, "typing space unmounted the custom dialog");
+  assert(
+    dialogControls(dialogHost).textarea === dialogTextarea,
+    "typing space replaced the dialog textarea",
+  );
+  logLine(
+    `COMPOSE_DIALOG_SPACE cleared=${dialogHost.dialogState.clearCalls} dialogOpen=${Boolean(dialogHost.dialogState.shown)} layerEnabled=${suggestionLayer(dialogHost).enabled}`,
+  );
+
+  // Enter (dialog.prompt.submit) sends the typed text through session.prompt.
+  dialogTextarea.plainText = "finish the beta port ";
+  dialogTextarea.gotoLineEnd();
+  const dialogSubmit = dialogLayerCommand(dialogHost, "dialog.prompt.submit");
+  assert(dialogSubmit?.command, "custom dialog did not register dialog.prompt.submit");
+  assert(dialogSubmit.layer.mode === "modal", "custom dialog submit layer must be modal");
+  assert(
+    dialogSubmit.layer.target?.() === dialogTextarea,
+    "custom dialog submit layer must target the dialog textarea",
+  );
+  assert(dialogSubmit.layer.enabled === true, "custom dialog submit layer must be enabled");
+  assert(dialogSubmit.command.run() === true, "custom dialog submit command did not handle");
+  const dialogResult = await dialogRun;
+  assert(dialogResult.ok === true, "custom dialog compose did not send");
+  const dialogPromptCall = dialogHost.sessionPromptCalls.at(-1);
+  assert(
+    dialogPromptCall &&
+      /finish the beta port$/.test(dialogPromptCall.text ?? "") &&
+      dialogPromptCall.delivery === "queue" &&
+      dialogHost.generateCalls.length === 0,
+    "custom dialog Enter did not send through session.prompt with delivery queue",
+  );
+  assert(dialogHost.dialogState.clearCalls === 1, "custom dialog clear count mismatch");
+  assert(
+    dialogLayerCommand(dialogHost, "dialog.prompt.submit").layer.enabled === false,
+    "custom dialog submit layer stayed enabled after finish",
+  );
+  assert(
+    dialogEscapeLayer(dialogHost).layer.enabled === false,
+    "custom dialog escape layer stayed enabled after finish",
+  );
+  logLine(
+    `COMPOSE_DIALOG_ENTER ok=true delivery=${dialogPromptCall.delivery} sentTail=${JSON.stringify(dialogPromptCall.text.split("\n\n").at(-1))} generateCalls=${dialogHost.generateCalls.length}`,
+  );
+  logJson("COMPOSE_DIALOG_JSON", {
+    rootFlexDirection: dialogRoot.props.flexDirection,
+    textarea: {
+      height: dialogTextarea.props.height,
+      wrapMode: dialogTextarea.props.wrapMode,
+      focused: dialogTextarea.focused,
+    },
+    ghost: {
+      text: " port now",
+      left: dialogGhostBox.props.left,
+      top: dialogGhostBox.props.top,
+      relativeRootX: dialogRoot.x,
+      relativeRootY: dialogRoot.y,
+    },
+    tab: {
+      text: "finish the beta port now",
+      ghostHidden: true,
+      layerEnabled: false,
+    },
+    word: {
+      text: "finish the beta port ",
+      remainder: "now",
+      layerEnabledAfterDismiss: false,
+    },
+    escape: {
+      cleared: 0,
+      dialogOpen: true,
+    },
+    space: {
+      cleared: 0,
+      dialogOpen: true,
+      layerEnabled: false,
+    },
+    enter: {
+      ok: dialogResult.ok,
+      delivery: dialogPromptCall.delivery,
+      sentTail: dialogPromptCall.text.split("\n\n").at(-1),
+      generateCalls: dialogHost.generateCalls.length,
+      clearCalls: dialogHost.dialogState.clearCalls,
+    },
+    experimentalGenerateCalls: dialogHost.experimentalGenerateCalls.map(
       (call) => call.args,
     ),
   });

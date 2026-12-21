@@ -27,6 +27,71 @@ import { fallbackRuntime } from "../opencode/tui/runtime.js";
 import { contentWidth } from "../opencode/tui/status.js";
 import { readBoard, writeBoard } from "../src/board.js";
 
+// Minimal reactive tracking shared by the fake runtime and fake host layers.
+// Real Solid effects only track signals they actually read; the host keymap
+// layer factory runs inside createEffect (`hn`/`gH` in the host bundle), so a
+// short-circuited signal read leaves the layer permanently disabled. Modeling
+// that here makes the fake host catch that class of bug.
+const REACTIVE_TRACKER = { current: null };
+
+function createTrackedSignal(initial) {
+  let value = initial;
+  const subscribers = new Set();
+  const get = () => {
+    if (REACTIVE_TRACKER.current) REACTIVE_TRACKER.current.deps.add(subscribers);
+    return value;
+  };
+  const set = (next) => {
+    const nextValue = typeof next === "function" ? next(value) : next;
+    if (Object.is(nextValue, value)) return;
+    value = nextValue;
+    for (const run of [...subscribers]) run();
+  };
+  return [get, set];
+}
+
+function createTrackedEffect(fn) {
+  let deps = new Set();
+  let disposed = false;
+  const run = () => {
+    if (disposed) return;
+    for (const subscribers of deps) subscribers.delete(run);
+    deps = new Set();
+    const previous = REACTIVE_TRACKER.current;
+    const record = { deps };
+    REACTIVE_TRACKER.current = record;
+    try {
+      fn();
+    } finally {
+      REACTIVE_TRACKER.current = previous;
+      for (const subscribers of record.deps) subscribers.add(run);
+    }
+  };
+  run();
+  return () => {
+    disposed = true;
+    for (const subscribers of deps) subscribers.delete(run);
+    deps.clear();
+  };
+}
+
+function createTrackedLayer(factory) {
+  const record = { value: undefined };
+  let dispose = () => {};
+  dispose = createTrackedEffect(() => {
+    record.value = factory();
+  });
+  return { get: () => record.value, dispose };
+}
+
+function strictShowAccessor(props) {
+  return () => {
+    const value = props.when;
+    if (!value) throw new Error("Show accessor read after falsy");
+    return value;
+  };
+}
+
 const TEST_THEME = {
   hue: {
     accent: { 200: "#82b4fb" },
@@ -90,27 +155,182 @@ function createFakeEditor() {
   };
 }
 
-function createFakeSuggestionRuntime() {
+function createFakeDialogRuntime() {
   const Show = Symbol("Show");
+  const createNode = (type) => {
+    if (type === "textarea") {
+      const node = {
+        type,
+        props: {},
+        plainText: "",
+        x: 60,
+        y: 12,
+        width: 50,
+        visualCursor: { visualCol: 0, visualRow: 0 },
+        isDestroyed: false,
+        focused: false,
+        setText(text) {
+          this.plainText = String(text);
+          this.visualCursor = { visualCol: this.plainText.length, visualRow: 0 };
+        },
+        gotoLineEnd() {
+          this.visualCursor = { visualCol: this.plainText.length, visualRow: 0 };
+        },
+        gotoBufferEnd() {
+          this.gotoLineEnd();
+        },
+        focus() {
+          this.focused = true;
+        },
+      };
+      return node;
+    }
+    return { type, props: {} };
+  };
   return {
     Show,
     createSignal(initial) {
-      let value = initial;
-      return [
-        () => value,
-        (next) => {
-          value = typeof next === "function" ? next(value) : next;
-        },
-      ];
+      return createTrackedSignal(initial);
     },
-    createElement(type, props) {
-      return { type, props };
+    createElement(type) {
+      return createNode(type);
+    },
+    setProp(node, name, value) {
+      node.props[name] = value;
+      return value;
+    },
+    createTextNode(value) {
+      return { type: "#text", props: { nodeValue: value } };
+    },
+    insertNode(parent, child) {
+      if (parent.props.children === undefined) {
+        parent.props.children = child;
+      } else if (Array.isArray(parent.props.children)) {
+        parent.props.children.push(child);
+      } else {
+        parent.props.children = [parent.props.children, child];
+      }
+    },
+    insert(parent, child) {
+      if (typeof child === "function") {
+        parent.props.reactiveChildren = child;
+        const textNode = this.createTextNode(child() ?? "");
+        this.insertNode(parent, textNode);
+        createTrackedEffect(() => {
+          textNode.props.nodeValue = child() ?? "";
+        });
+        return;
+      }
+      if (child && typeof child === "object") {
+        this.insertNode(parent, child);
+        return;
+      }
+      this.insertNode(parent, this.createTextNode(child));
+    },
+    effect(fn) {
+      return createTrackedEffect(fn);
+    },
+    createComponent(component, props) {
+      if (component === Show) {
+        return { type: "show", props };
+      }
+      return typeof component === "function" ? component(props) : null;
+    },
+  };
+}
+
+// Evaluates `show` nodes in the fake render tree the way Solid's Show would
+// re-render after a signal changes. Tests call this after a ghost signal is set.
+function materializeShows(node) {
+  if (!node || typeof node !== "object") return;
+  if (node.type === "show") {
+    const when = node.props.when;
+    if (when) {
+      if (!node.child) node.child = node.props.children(strictShowAccessor(node.props));
+      materializeShows(node.child);
+    } else {
+      node.child = null;
+    }
+    return;
+  }
+  const children = node.props?.children;
+  if (Array.isArray(children)) {
+    for (const child of children) materializeShows(child);
+  } else if (children) {
+    materializeShows(children);
+  }
+}
+
+function flattenNode(node, out = []) {
+  if (!node) return out;
+  out.push(node);
+  if (node.type === "show") {
+    if (node.child) flattenNode(node.child, out);
+    return out;
+  }
+  const children = node.props?.children;
+  if (Array.isArray(children)) {
+    for (const child of children) flattenNode(child, out);
+  } else if (children) {
+    flattenNode(children, out);
+  }
+  return out;
+}
+
+function findNode(root, predicate) {
+  materializeShows(root);
+  return flattenNode(root).find(predicate);
+}
+
+function createFakeSuggestionRuntime() {
+  const Show = Symbol("Show");
+  // Mirrors the real @opentui/solid runtime-module: createElement takes only a
+  // tag name (extra arguments are ignored), props come from setProp, and
+  // children are attached with insertNode / insert / createTextNode.
+  return {
+    Show,
+    createSignal(initial) {
+      return createTrackedSignal(initial);
+    },
+    createElement(type) {
+      return { type, props: {} };
+    },
+    setProp(node, name, value) {
+      node.props[name] = value;
+      return value;
+    },
+    createTextNode(value) {
+      return { type: "#text", props: { nodeValue: value } };
+    },
+    insertNode(parent, child) {
+      if (parent.props.children === undefined) {
+        parent.props.children = child;
+      } else if (Array.isArray(parent.props.children)) {
+        parent.props.children.push(child);
+      } else {
+        parent.props.children = [parent.props.children, child];
+      }
+    },
+    insert(parent, child) {
+      if (typeof child === "function") {
+        parent.props.reactiveChildren = child;
+        const textNode = this.createTextNode(child() ?? "");
+        this.insertNode(parent, textNode);
+        createTrackedEffect(() => {
+          textNode.props.nodeValue = child() ?? "";
+        });
+        return;
+      }
+      this.insertNode(parent, this.createTextNode(child));
+    },
+    effect(fn) {
+      return createTrackedEffect(fn);
     },
     createComponent(component, props) {
       if (component === Show) {
         const when = props.when;
         if (!when) return null;
-        return props.children(() => props.when);
+        return props.children(strictShowAccessor(props));
       }
       return typeof component === "function" ? component(props) : null;
     },
@@ -139,7 +359,23 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
   const selectAnswers = Array.isArray(options.selectAnswers)
     ? [...options.selectAnswers]
     : [];
-  const dialog = { clear() {} };
+  const dialogState = { shown: null, onClose: null, showCalls: 0, clearCalls: 0 };
+  const dialog = {
+    clear() {
+      dialogState.clearCalls += 1;
+      const onClose = dialogState.onClose;
+      dialogState.onClose = null;
+      if (onClose) onClose();
+    },
+  };
+  if (options.dialogShow) {
+    dialog.show = (callback, onClose) => {
+      dialogState.showCalls += 1;
+      dialogState.onClose = onClose ?? null;
+      dialogState.shown = callback();
+      if (options.onDialogShow) options.onDialogShow(dialogState);
+    };
+  }
   if (options.prompt !== false) {
     dialog.prompt = async (args) => {
       promptCalls.push(args);
@@ -262,7 +498,9 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
     },
     keymap: {
       layer(factory) {
-        layers.push(factory);
+        const layer = createTrackedLayer(factory);
+        layers.push(layer.get);
+        return layer.dispose;
       },
     },
   };
@@ -284,6 +522,7 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
     setPanel,
     width,
     setWidth,
+    dialogState,
     typeEditor(text) {
       editor.plainText = text;
       editor.gotoBufferEnd();
@@ -1393,7 +1632,7 @@ test("compose suggestions request the session model with row context, show ghost
     assert.equal(textNode.type, "text");
     assert.equal(textNode.props.wrapMode, "none");
     assert.equal(textNode.props.fg, TEST_THEME.text.muted);
-    assert.equal(textNode.props.children, " done");
+    assert.equal(textNode.props.children.props.nodeValue, " done");
 
     const layer = suggestionLayer(host);
     assert.equal(layer.mode, "modal");
@@ -1433,13 +1672,13 @@ test("compose suggestions accept one word then re-render the remainder, and Esc 
     await waitFor(() => host.promptCalls.length === 1 && suggestionSlot(host));
     host.typeEditor("get it");
     await waitFor(() => ghostNode(host));
-    assert.equal(ghostNode(host).props.children.props.children, " done now");
+    assert.equal(ghostNode(host).props.children.props.children.props.nodeValue, " done now");
     assert.equal(suggestionLayer(host).enabled, true);
 
     const acceptedWord = runSuggestionCommand(host, SUGGEST_ACCEPT_WORD_COMMAND_ID);
     assert.equal(acceptedWord.handled, true);
     assert.equal(host.editor.plainText, "get it done ");
-    assert.equal(ghostNode(host).props.children.props.children, "now");
+    assert.equal(ghostNode(host).props.children.props.children.props.nodeValue, "now");
     assert.equal(ghostNode(host).props.left, host.editor.x + "get it done ".length);
     assert.equal(suggestionLayer(host).enabled, true);
 
@@ -1511,7 +1750,7 @@ test("compose suggestions drop a stale reply after the draft changes", async () 
 
     pending[1].resolve({ text: "second draft continued" });
     await waitFor(() => ghostNode(host));
-    assert.equal(ghostNode(host).props.children.props.children, " continued");
+    assert.equal(ghostNode(host).props.children.props.children.props.nodeValue, " continued");
     host.cancelPrompt();
     const result = await run;
     assert.equal(result.reason, "cancelled");
@@ -1624,6 +1863,253 @@ test("compose suggestions stop on dialog error, and lazy slot/layer registration
     assert.equal(host.experimentalGenerateCalls.length, 2);
     assert.equal(ghostNode(host), null);
     assert.equal(suggestionLayer(host).enabled, false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Custom compose dialog (ghost overlay inside the dialog portal tree)
+// ---------------------------------------------------------------------------
+
+function dialogSuggestionHost(overrides = {}) {
+  const runtime = createFakeDialogRuntime();
+  const host = fakeTuiHost(
+    { type: "session", sessionID: "ses-dialog-suggest" },
+    {
+      dialogShow: true,
+      prompt: false,
+      selectAnswers: ["1"],
+      suggestionRuntime: runtime,
+      contextOptions: { autocompleteDelay: 10 },
+      sessionModel: { providerID: "prov-x", modelID: "model-y", variant: "high" },
+      ...overrides,
+    },
+  );
+  host.dialogRuntime = runtime;
+  return host;
+}
+
+function dialogControls(host) {
+  const shown = host.dialogState.shown;
+  assert.ok(shown, "dialog.show must have rendered an element");
+  materializeShows(shown);
+  const root = shown.type === "show" ? shown.child : shown;
+  assert.ok(root, "the dialog show node must render its dialog element");
+  const textarea = findNode(root, (node) => node.type === "textarea");
+  assert.ok(textarea, "dialog must contain a textarea");
+  return { root, textarea };
+}
+
+function dialogLayerCommand(host, commandId) {
+  for (let index = host.layers.length - 1; index >= 0; index -= 1) {
+    const layer = host.layers[index]();
+    if (!layer || !Array.isArray(layer.commands)) continue;
+    const command = layer.commands.find((item) => item.id === commandId);
+    if (command) return { layer, command };
+  }
+  return undefined;
+}
+
+function dialogEscapeLayer(host) {
+  for (let index = host.layers.length - 1; index >= 0; index -= 1) {
+    const layer = host.layers[index]();
+    if (!layer || !Array.isArray(layer.commands)) continue;
+    const command = layer.commands.find((item) => item.bind === "escape");
+    if (command) return { layer, command };
+  }
+  return undefined;
+}
+
+test("compose custom dialog renders the suggestion ghost relative to the dialog root and submit sends", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "get it done" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+
+    assert.equal(host.promptCalls.length, 0, "custom dialog replaces dialog.prompt");
+    const { root, textarea } = dialogControls(host);
+    assert.equal(root.type, "box");
+    assert.equal(root.props.flexDirection, "column");
+    assert.equal(textarea.props.height, 1);
+    assert.equal(textarea.props.wrapMode, "none");
+    assert.equal(textarea.props.placeholder, "What do you want to do with this project?");
+
+    // Lay out the dialog root and textarea, then point the focused editor at the
+    // dialog textarea (like the host's renderer would once the dialog opens).
+    root.x = 20;
+    root.y = 5;
+    textarea.x = 60;
+    textarea.y = 12;
+    textarea.width = 50;
+    host.renderer.currentFocusedEditor = textarea;
+
+    textarea.plainText = "get it";
+    textarea.gotoLineEnd();
+    await waitFor(() => host.experimentalGenerateCalls.length === 1);
+    const call = host.experimentalGenerateCalls[0];
+    assert.deepEqual(call.args.model, { providerID: "prov-x", id: "model-y", variant: "high" });
+    assert.match(call.args.prompt, /alpha: waiting/);
+    assert.match(call.args.prompt, /get it/);
+
+    // The ghost box lives in the dialog tree, positioned relative to the dialog
+    // root: screen cursor cell (60 + 6, 12) minus root origin (20, 5).
+    await waitFor(() =>
+      Boolean(
+        findNode(
+          dialogControls(host).root,
+          (node) => node.type === "box" && node.props.position === "absolute",
+        ),
+      ),
+    );
+    const ghostBox = findNode(
+      dialogControls(host).root,
+      (node) => node.type === "box" && node.props.position === "absolute",
+    );
+    assert.equal(ghostBox.props.height, 1);
+    assert.equal(ghostBox.props.left, 46);
+    assert.equal(ghostBox.props.top, 7);
+    const ghostText = findNode(ghostBox, (node) => node.type === "text");
+    assert.equal(ghostText.props.reactiveChildren?.(), " done");
+    assert.equal(ghostText.props.wrapMode, "none");
+    assert.equal(ghostText.props.fg, TEST_THEME.text.muted);
+
+    // Tab accepts the ghost text into the dialog textarea (suggestion layer).
+    const accept = runSuggestionCommand(host, SUGGEST_ACCEPT_COMMAND_ID);
+    assert.equal(accept.handled, true);
+    assert.equal(textarea.plainText, "get it done");
+
+    // Enter (dialog.prompt.submit) submits the dialog text and sends the prompt.
+    const submit = dialogLayerCommand(host, "dialog.prompt.submit");
+    assert.ok(submit && submit.command, "dialog.prompt.submit command must be registered");
+    assert.equal(submit.layer.mode, "modal");
+    assert.equal(Boolean(submit.layer.enabled), true);
+    submit.command.run();
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nget it done$/);
+    assert.equal(host.sessionPromptCalls[0].delivery, "queue");
+    assert.equal(host.dialogState.clearCalls, 1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose custom dialog escape cancels without sending and dismisses only the suggestion when visible", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "get it done" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+    textarea.plainText = "get it";
+    textarea.gotoLineEnd();
+    await waitFor(() => host.experimentalGenerateCalls.length === 1);
+    await waitFor(() => suggestionLayer(host).enabled);
+
+    // First escape dismisses the suggestion only; the dialog stays open.
+    const dismiss = runSuggestionCommand(host, SUGGEST_DISMISS_COMMAND_ID);
+    assert.equal(dismiss.handled, true);
+    assert.equal(host.dialogState.clearCalls, 0);
+
+    // Once no suggestion is visible, escape cancels the dialog.
+    const escape = dialogEscapeLayer(host);
+    assert.ok(escape && escape.command, "an escape layer must be registered for the dialog");
+    assert.equal(Boolean(escape.layer.enabled), true);
+    escape.command.run();
+    const result = await run;
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "cancelled");
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 1);
+    // The plugin keymap bridge has no layer disposer, so the reactive open
+    // signal must disable both dialog layers once the dialog is finished.
+    assert.equal(dialogLayerCommand(host, "dialog.prompt.submit").layer.enabled, false);
+    assert.equal(dialogEscapeLayer(host).layer.enabled, false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose custom dialog accepts one word, and typing a space hides the ghost without closing the dialog", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "get it done now" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { root, textarea } = dialogControls(host);
+    root.x = 20;
+    root.y = 5;
+    host.renderer.currentFocusedEditor = textarea;
+    textarea.plainText = "get it";
+    textarea.gotoLineEnd();
+    await waitFor(() => host.experimentalGenerateCalls.length === 1);
+    await waitFor(() => suggestionLayer(host).enabled && findNode(root, (node) => node.type === "text" && node.props.reactiveChildren?.() === " done now"));
+
+    const acceptedWord = runSuggestionCommand(host, SUGGEST_ACCEPT_WORD_COMMAND_ID);
+    assert.equal(acceptedWord.handled, true);
+    assert.equal(textarea.plainText, "get it done ");
+    assert.equal(suggestionLayer(host).enabled, true);
+    const remainderText = findNode(root, (node) => node.type === "text" && node.props.reactiveChildren?.() === "now");
+    assert.ok(remainderText, "word accept must keep the remainder as ghost text");
+
+    // Pressing space changes the draft and hides the ghost. The ghost effect
+    // must not touch the Show accessor after `when` becomes falsy: the host
+    // plugin error boundary would clear the dialog.
+    textarea.plainText = "get it done  ";
+    textarea.props.onContentChange?.();
+    assert.equal(host.dialogState.clearCalls, 0);
+    assert.equal(suggestionLayer(host).enabled, false);
+    assert.equal(
+      findNode(root, (node) => node.type === "box" && node.props.position === "absolute"),
+      undefined,
+      "ghost box must be unmounted after typing",
+    );
+    assert.ok(host.dialogState.shown, "dialog content must stay mounted");
+    assert.equal(dialogControls(host).textarea, textarea);
+
+    // Escape without a visible suggestion still cancels the dialog.
+    const escape = dialogEscapeLayer(host);
+    assert.equal(escape.layer.enabled, true);
+    escape.command.run();
+    const result = await run;
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "cancelled");
+    assert.equal(host.dialogState.clearCalls, 1);
+    assert.equal(host.sessionPromptCalls.length, 0);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose custom dialog falls back to dialog.prompt when the host cannot show custom content", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    // suggestionRuntime present, but dialog.show missing: must use dialog.prompt.
+    const host = suggestionHost({ composeEditor: false, promptAnswers: ["plain answer"] });
+    await plugin.setup(host.ctx);
+    const result = await composeCommand(host).run();
+    assert.equal(result.ok, true);
+    assert.equal(host.promptCalls.length, 1);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nplain answer$/);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -1,0 +1,49 @@
+=== A/B 1: short-circuited layer factory (pre-fix) ===
+ℹ tests 4
+ℹ pass 1
+ℹ fail 3
+test at test/opencode-tui-plugin.test.js:1924:1
+  false !== true
+      at TestContext.<anonymous> (file:///tmp/ab-short/test/opencode-tui-plugin.test.js:1984:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    actual: false,
+    expected: true,
+test at test/opencode-tui-plugin.test.js:2004:1
+      at Timeout.tick [as _onTimeout] (file:///tmp/ab-short/test/opencode-tui-plugin.test.js:661:16)
+      at listOnTimeout (node:internal/timers:685:17)
+      at process.processTimers (node:internal/timers:618:7)
+test at test/opencode-tui-plugin.test.js:2045:1
+      at Timeout.tick [as _onTimeout] (file:///tmp/ab-short/test/opencode-tui-plugin.test.js:661:16)
+      at listOnTimeout (node:internal/timers:685:17)
+      at process.processTimers (node:internal/timers:618:7)
+
+=== A/B 2: Show children accessor captured in reactive updates (pre-fix) ===
+ℹ tests 4
+ℹ pass 2
+ℹ fail 2
+test at test/opencode-tui-plugin.test.js:1924:1
+  Error: Show accessor read after falsy
+      at file:///tmp/ab-show/test/opencode-tui-plugin.test.js:90:23
+      at file:///tmp/ab-show/opencode/tui/suggest.js:245:25
+      at file:///tmp/ab-show/test/opencode-tui-plugin.test.js:220:38
+      at run (file:///tmp/ab-show/test/opencode-tui-plugin.test.js:64:7)
+      at Object.set [as setGhost] (file:///tmp/ab-show/test/opencode-tui-plugin.test.js:48:41)
+      at hide (file:///tmp/ab-show/opencode/tui/suggest.js:402:22)
+      at Object.acceptAll (file:///tmp/ab-show/opencode/tui/suggest.js:503:5)
+      at Object.run (file:///tmp/ab-show/opencode/tui/suggest.js:315:35)
+      at runSuggestionCommand (file:///tmp/ab-show/test/opencode-tui-plugin.test.js:636:43)
+      at TestContext.<anonymous> (file:///tmp/ab-show/test/opencode-tui-plugin.test.js:1983:20)
+test at test/opencode-tui-plugin.test.js:2045:1
+  Error: Show accessor read after falsy
+      at file:///tmp/ab-show/test/opencode-tui-plugin.test.js:90:23
+      at file:///tmp/ab-show/opencode/tui/suggest.js:245:25
+      at file:///tmp/ab-show/test/opencode-tui-plugin.test.js:220:38
+      at run (file:///tmp/ab-show/test/opencode-tui-plugin.test.js:64:7)
+      at Object.set [as setGhost] (file:///tmp/ab-show/test/opencode-tui-plugin.test.js:48:41)
+      at hide (file:///tmp/ab-show/opencode/tui/suggest.js:402:22)
+      at onDraftChange (file:///tmp/ab-show/opencode/tui/suggest.js:465:5)
+      at tick (file:///tmp/ab-show/opencode/tui/suggest.js:490:7)
+      at Object.refresh (file:///tmp/ab-show/opencode/tui/suggest.js:563:19)
+      at Object.onInput [as onContentChange] (file:///tmp/ab-show/opencode/tui/compose.js:271:36)

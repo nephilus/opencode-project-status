@@ -1,0 +1,267 @@
+/**
+ * Custom compose prompt dialog for the project-status plugin.
+ *
+ * The host's stock `ui.dialog.prompt()` renders in a dialog portal that paints
+ * above the app-slot subtree, so an app-slot ghost overlay is hidden behind the
+ * dialog. This module builds the prompt dialog inside the dialog's own tree
+ * (via `ui.dialog.show`) so the suggestion ghost text can sit as a sibling of
+ * the textarea and paint above it.
+ *
+ * The renderable tree is built with the host's `@opentui/solid` runtime
+ * primitives (`createElement`, `setProp`, `insertNode`, `insert`,
+ * `createComponent`) and plain `solid-js` signals. When those primitives or the
+ * dialog show/clear API are unavailable (unit-test fake hosts), callers fall
+ * back to `ui.dialog.prompt`.
+ */
+
+export const COMPOSE_DIALOG_SUBMIT_COMMAND_ID = "dialog.prompt.submit";
+export const COMPOSE_DIALOG_CANCEL_COMMAND_ID = "opencode-project-status.compose.cancel";
+
+export function canUseCustomComposeDialog(context, runtime) {
+  const dialog = context?.ui?.dialog;
+  if (!dialog || typeof dialog.show !== "function" || typeof dialog.clear !== "function") {
+    return false;
+  }
+  if (!runtime || typeof runtime.createElement !== "function") return false;
+  if (typeof runtime.setProp !== "function" || typeof runtime.insertNode !== "function") {
+    return false;
+  }
+  if (typeof runtime.createComponent !== "function" || !runtime.Show) return false;
+  if (typeof runtime.createSignal !== "function") return false;
+  if (typeof runtime.effect !== "function" || typeof runtime.insert !== "function") return false;
+  return true;
+}
+
+function txt(runtime, value, props = {}) {
+  const node = runtime.createElement("text");
+  for (const [key, val] of Object.entries(props)) {
+    if (val !== undefined) runtime.setProp(node, key, val);
+  }
+  runtime.insert(node, String(value));
+  return node;
+}
+
+function prop(runtime, node, name, value) {
+  if (value !== undefined) runtime.setProp(node, name, value);
+  return node;
+}
+
+/**
+ * Builds the dialog renderer. `getGhostNode` returns the reactive ghost
+ * overlay node (from suggest.js); it is inserted as a direct child of the root
+ * box so absolute `left`/`top` coordinates are relative to the dialog content.
+ * The caller renders this under the host dialog provider's owner so reactive
+ * nodes/effects are owned and cleaned up with the dialog stack entry.
+ */
+export function buildComposeDialogElement(runtime, options) {
+  const {
+    title,
+    placeholder,
+    theme,
+    getGhostNode,
+    onReady,
+    onKeyDown,
+    onInput,
+  } = options;
+  const textColor = theme?.text?.base;
+  const mutedColor = theme?.text?.muted;
+  const fieldColor = theme?.text?.formfield?.base ?? textColor;
+
+  return function ComposeDialog() {
+    const root = runtime.createElement("box");
+    const padded = runtime.createElement("box");
+    const header = runtime.createElement("box");
+    const titleText = txt(runtime, title ?? "", {
+      ...(textColor ? { fg: textColor } : {}),
+    });
+    const closeHint = txt(runtime, "esc", {
+      ...(mutedColor ? { fg: mutedColor } : {}),
+    });
+    const textarea = runtime.createElement("textarea");
+    const hints = txt(runtime, "enter submit · esc cancel", {
+      ...(mutedColor ? { fg: mutedColor } : {}),
+    });
+
+    prop(runtime, root, "flexDirection", "column");
+    prop(runtime, root, "width", "100%");
+    prop(runtime, padded, "flexDirection", "column");
+    prop(runtime, padded, "gap", 1);
+    prop(runtime, padded, "paddingLeft", 1);
+    prop(runtime, padded, "paddingRight", 1);
+    prop(runtime, padded, "paddingBottom", 1);
+    prop(runtime, header, "flexDirection", "row");
+    prop(runtime, header, "justifyContent", "space-between");
+    prop(runtime, header, "flexShrink", 0);
+
+    // Mirror the host prompt dialog's textarea contract (host CD at
+    // /usr/lib/opencode/opencode 183788458): single-line, no wrap, and an
+    // explicit focus call after layout.
+    prop(runtime, textarea, "height", 1);
+    prop(runtime, textarea, "wrapMode", "none");
+    prop(runtime, textarea, "placeholder", placeholder ?? "Enter text");
+    if (mutedColor) prop(runtime, textarea, "placeholderColor", mutedColor);
+    if (fieldColor) {
+      prop(runtime, textarea, "textColor", fieldColor);
+      prop(runtime, textarea, "focusedTextColor", fieldColor);
+    }
+    if (textColor) prop(runtime, textarea, "cursorColor", textColor);
+    if (typeof onKeyDown === "function") {
+      prop(runtime, textarea, "onKeyDown", onKeyDown);
+    }
+    if (typeof onInput === "function") {
+      prop(runtime, textarea, "onContentChange", onInput);
+    }
+
+    runtime.insertNode(header, titleText);
+    runtime.insertNode(header, closeHint);
+    runtime.insertNode(padded, header);
+    runtime.insertNode(padded, textarea);
+    runtime.insertNode(padded, hints);
+    runtime.insertNode(root, padded);
+
+    const ghostNode = typeof getGhostNode === "function" ? getGhostNode() : null;
+    if (ghostNode) {
+      // The ghost is a Show component (a memo), so attach it with insert() the
+      // way compiled JSX attaches dynamic children; insertNode is for static nodes.
+      if (typeof runtime.insert === "function") runtime.insert(root, ghostNode);
+      else runtime.insertNode(root, ghostNode);
+    }
+
+    if (typeof onReady === "function") {
+      onReady({ root, textarea });
+    }
+    return root;
+  };
+}
+
+/**
+ * Opens the custom compose prompt dialog and resolves with the submitted text,
+ * or undefined when cancelled/dismissed.
+ */
+function isDialogContext(context) {
+  return typeof context?.ui?.dialog?.show === "function";
+}
+
+export function openComposePromptDialog(context, runtime, options = {}) {
+  const dialog = context?.ui?.dialog;
+  return new Promise((resolve) => {
+    let settled = false;
+    let editor = undefined;
+    const disposers = [];
+    const { createSignal } = runtime;
+    const [getEditor, setEditor] = createSignal(undefined);
+    const [getOpen, setOpen] = createSignal(true);
+
+    const disposeLayers = () => {
+      for (const dispose of disposers.splice(0)) {
+        try {
+          dispose();
+        } catch {}
+      }
+    };
+
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      // The plugin keymap bridge does not return a disposer, so the layer and
+      // host keymap layer effect stay mounted for the context lifetime. Flip
+      // the reactive open signal so both dialog layers disable immediately.
+      setOpen(false);
+      disposeLayers();
+      try {
+        dialog.clear();
+      } catch {}
+      resolve(value);
+    };
+
+    const submit = () => {
+      if (settled) return false;
+      const text = editor && typeof editor.plainText === "string" ? editor.plainText : "";
+      // Enter must not cancel compose: only the explicit cancel path passes
+      // undefined, and the dialog stack onClose callback ignores submits.
+      finish(text);
+      return true;
+    };
+    const cancel = () => {
+      if (settled) return false;
+      finish(undefined);
+      return true;
+    };
+
+    // Dialog-only layers: never register when the caller is not showing a real
+    // dialog, otherwise a stray call would add persistent modal bindings.
+    // Submit is scoped to the textarea like the host prompt dialog (CD), and
+    // uses the host's `dialog.prompt.submit` command so Enter follows the host
+    // keybind configuration. Escape cancels the dialog only when the
+    // suggestion layer isn't consuming it to dismiss a visible suggestion.
+    if (typeof context?.keymap?.layer === "function" && isDialogContext(context)) {
+      const disposeSubmit = context.keymap.layer(() => {
+        const open = getOpen();
+        const currentEditor = getEditor();
+        return {
+          mode: "modal",
+          target: getEditor,
+          enabled: Boolean(open && currentEditor),
+          priority: 1,
+          commands: [
+            {
+              id: COMPOSE_DIALOG_SUBMIT_COMMAND_ID,
+              title: "Submit dialog prompt",
+              group: "Dialog",
+              run: submit,
+            },
+          ],
+        };
+      });
+      if (typeof disposeSubmit === "function") disposers.push(disposeSubmit);
+      const disposeEscape = context.keymap.layer(() => ({
+        mode: "modal",
+        enabled: Boolean(getOpen()),
+        priority: 1,
+        commands: [
+          {
+            bind: "escape",
+            title: "Back",
+            group: "Dialog",
+            run: cancel,
+          },
+        ],
+      }));
+      if (typeof disposeEscape === "function") disposers.push(disposeEscape);
+    }
+
+    const render = buildComposeDialogElement(runtime, {
+      title: options.title,
+      placeholder: options.placeholder,
+      theme: context?.theme,
+      getGhostNode: options.getGhostNode,
+      onKeyDown: options.onKeyDown,
+      onInput: options.onInput,
+      onReady: (controls) => {
+        editor = controls.textarea;
+        setEditor(controls.textarea);
+        if (typeof options.onReady === "function") options.onReady(controls);
+      },
+    });
+
+    try {
+      dialog.show(render, () => finish(undefined));
+    } catch (error) {
+      setOpen(false);
+      disposeLayers();
+      try {
+        dialog.clear();
+      } catch {}
+      resolve(undefined);
+      return;
+    }
+
+    setTimeout(() => {
+      if (settled || !editor || editor.isDestroyed) return;
+      try {
+        editor.focus?.();
+        editor.gotoLineEnd?.();
+      } catch {}
+    }, 1);
+  });
+}

@@ -1,6 +1,13 @@
 import { readBoard, resolveBoardPath, writeBoard } from "../../src/board.js";
 import { compactSubject, isDisplayableRow } from "./status.js";
-import { createSuggestionController } from "./suggest.js";
+import {
+  awaitSuggestionRuntime,
+  createDialogGhostNode,
+  createSuggestionController,
+  resolveSuggestionRuntime,
+  setDialogGhostOrigin,
+} from "./suggest.js";
+import { canUseCustomComposeDialog, openComposePromptDialog } from "./compose-dialog.js";
 
 export const COMPOSE_COMMAND_ID = "opencode-project-status.compose";
 export const COMPOSE_KEYBIND = "<leader>v";
@@ -214,23 +221,83 @@ export async function composeFromProjectStatus(context, options = {}) {
   const row = choice.row;
 
   const dialog = context.ui?.dialog;
-  if (!dialog || typeof dialog.prompt !== "function") {
+  let input;
+  let promptError = null;
+  // The custom dialog paints the suggestion ghost inside the dialog's own tree;
+  // the stock dialog prompt can only show an app-slot overlay, which the dialog
+  // portal covers. Fall back to dialog.prompt when the host lacks those APIs.
+  let custom = null;
+  const dialogCanShow = typeof dialog?.show === "function" && typeof dialog?.clear === "function";
+  if (dialogCanShow) {
+    const runtime = await resolveSuggestionRuntime(context, options).catch(() => null);
+    if (canUseCustomComposeDialog(context, runtime)) custom = runtime;
+  }
+  const suggestionOptions = custom ? { ...options, overlayMode: "dialog" } : { ...options };
+  if (custom) {
+    // Register the suggestion runtime/ghost signal before the dialog element
+    // is built so the ghost overlay node is present inside the dialog tree.
+    try {
+      await awaitSuggestionRuntime(context, suggestionOptions);
+    } catch {}
+  }
+  const suggestions = createSuggestionController(context, row, suggestionOptions);
+  if (custom) {
+    suggestions.start();
+    try {
+      input = await openComposePromptDialog(context, custom, {
+        title: compactSubject(row.subject),
+        placeholder: COMPOSE_PLACEHOLDER,
+        getGhostNode: () => createDialogGhostNode(context),
+        // Direct textarea key-down fallback for suggestion accept/dismiss: the
+        // modal suggestion layer handles Tab/word/Esc, but the renderable-level
+        // handler keeps Tab/Esc working even if keymap dispatch is delayed.
+        onKeyDown: (event) => {
+          if (event?.name === "tab" && !event.shift && !event.ctrl && !event.meta) {
+            if (suggestions.acceptAll()) {
+              event.preventDefault?.();
+              event.stopPropagation?.();
+              return true;
+            }
+          }
+          if (event?.name === "escape") {
+            if (suggestions.dismiss()) {
+              event.preventDefault?.();
+              event.stopPropagation?.();
+              return true;
+            }
+          }
+          return undefined;
+        },
+        onInput: () => suggestions.refresh(),
+        onReady: ({ root }) => {
+          setDialogGhostOrigin(context, () => ({ x: root.x, y: root.y }));
+        },
+      });
+    } catch (error) {
+      promptError = error;
+    } finally {
+      setDialogGhostOrigin(context, null);
+      suggestions.stop();
+    }
+  } else if (dialog && typeof dialog.prompt === "function") {
+    suggestions.start();
+    try {
+      input = await dialog.prompt({
+        title: compactSubject(row.subject),
+        placeholder: COMPOSE_PLACEHOLDER,
+      });
+    } catch (error) {
+      promptError = error;
+    } finally {
+      suggestions.stop();
+    }
+  } else {
     showToast(context, "error", "The TUI host does not offer a dialog prompt.");
     return { ok: false, reason: "no-prompt" };
   }
-  let input;
-  const suggestions = createSuggestionController(context, row, options);
-  suggestions.start();
-  try {
-    input = await dialog.prompt({
-      title: compactSubject(row.subject),
-      placeholder: COMPOSE_PLACEHOLDER,
-    });
-  } catch (error) {
-    showToast(context, "error", error?.message ?? String(error), "Compose failed");
+  if (promptError) {
+    showToast(context, "error", promptError?.message ?? String(promptError), "Compose failed");
     return { ok: false, reason: "prompt-error" };
-  } finally {
-    suggestions.stop();
   }
   if (input === undefined || input === null) {
     showToast(context, "info", "Compose cancelled.");

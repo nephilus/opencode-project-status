@@ -438,7 +438,7 @@ function checkOpencodeTui() {
   const uninstallLog = readText(join(logDir, "opencode-tui-uninstall.log"));
   const uninstallIdemLog = readText(join(logDir, "opencode-tui-uninstall-idempotent.log"));
   const installedFiles = readText(join(logDir, "opencode-tui-installed-files.txt"));
-  const names = ["board.js", "compose.js", "runtime.js", "status.js", "suggest.js", "tui.js"];
+  const names = ["board.js", "compose-dialog.js", "compose.js", "runtime.js", "status.js", "suggest.js", "tui.js"];
 
   for (const name of [
     "opencode-tui-install",
@@ -803,6 +803,7 @@ function checkOpencodeTui() {
   const composeFallback = driveJson("COMPOSE_FALLBACK_JSON");
   const composeNoPromptApi = driveJson("COMPOSE_NOPROMPTAPI_JSON");
   const composeSuggest = driveJson("COMPOSE_SUGGEST_JSON");
+  const composeDialog = driveJson("COMPOSE_DIALOG_JSON");
   const composeSelectedRow = composeBoard?.rows?.find((row) => row.id === 2);
   const composeAlphaRow = composeBoard?.rows?.find((row) => row.id === 1);
   const composeArgRow = composeArg?.board?.rows?.find((row) => row.id === 1);
@@ -997,6 +998,47 @@ function checkOpencodeTui() {
         driveLog,
       ),
     "compose dialog suggestions requested the session model with row context and draft, rendered ghost text at the cursor via the app overlay and modal layer, accepted Tab into the editor, and sent the accepted text through session.prompt",
+  );
+  check(
+    "opencode-tui.compose.dialog",
+    composeDialog?.rootFlexDirection === "column" &&
+      composeDialog?.textarea?.height === 1 &&
+      composeDialog?.textarea?.wrapMode === "none" &&
+      composeDialog?.textarea?.focused === true &&
+      composeDialog?.ghost?.text === " port now" &&
+      composeDialog?.ghost?.left === 60 + "finish the beta".length - 20 &&
+      composeDialog?.ghost?.top === 7 &&
+      composeDialog?.ghost?.relativeRootX === 20 &&
+      composeDialog?.ghost?.relativeRootY === 5 &&
+      composeDialog?.tab?.text === "finish the beta port now" &&
+      composeDialog?.tab?.ghostHidden === true &&
+      composeDialog?.tab?.layerEnabled === false &&
+      composeDialog?.word?.text === "finish the beta port " &&
+      composeDialog?.word?.remainder === "now" &&
+      composeDialog?.escape?.cleared === 0 &&
+      composeDialog?.escape?.dialogOpen === true &&
+      composeDialog?.space?.cleared === 0 &&
+      composeDialog?.space?.dialogOpen === true &&
+      composeDialog?.space?.layerEnabled === false &&
+      composeDialog?.enter?.ok === true &&
+      composeDialog?.enter?.delivery === "queue" &&
+      composeDialog?.enter?.sentTail === "finish the beta port" &&
+      composeDialog?.enter?.generateCalls === 0 &&
+      composeDialog?.enter?.clearCalls === 1 &&
+      composeDialog?.experimentalGenerateCalls?.length === 3 &&
+      /^COMPOSE_DIALOG_OPEN showCalls=1 focused=true clearCalls=0$/m.test(driveLog) &&
+      /^COMPOSE_DIALOG_TAB text="finish the beta port now" ghostHidden=true layerEnabled=false$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_WORD text="finish the beta port " remainder="now" layerEnabled=true$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_ESC cleared=0 dialogOpen=true layerEnabled=false$/m.test(driveLog) &&
+      /^COMPOSE_DIALOG_SPACE cleared=0 dialogOpen=true layerEnabled=false$/m.test(driveLog) &&
+      /^COMPOSE_DIALOG_ENTER ok=true delivery=queue sentTail="finish the beta port" generateCalls=0$/m.test(
+        driveLog,
+      ),
+    "custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, and sent via session.prompt on Enter",
   );
   check(
     "opencode-tui.board.modes",

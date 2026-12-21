@@ -84,7 +84,7 @@ for structured assertions.
   `features/opencode-board.md`.
 - `opencode-tui`: installs the separate OpenCode V2 TUI project-status panel
   plugin into temp `HOME`/`XDG_CONFIG_HOME` at
-  `<config>/plugins/opencode-project-status/{tui.js,status.js,compose.js,runtime.js,board.js}`,
+  `<config>/plugins/opencode-project-status/{tui.js,status.js,compose.js,compose-dialog.js,runtime.js,board.js}`,
   re-runs install for idempotence, then `scripts/opencode-tui-drive.mjs` loads
   the installed `tui.js` default plugin with a fake TUI host (real `ui.slot`
   placement validation, reactive `ui.router.current`, `ui.panel.open/close/current`,
@@ -98,8 +98,9 @@ for structured assertions.
   drives `session.panel`/`app` slot registration, auto-open on session routes,
   `<leader>d` toggle, `<leader>v` compose command (compose dialog prompt
   autosuggestions requesting the session model with row context and draft,
-  ghost text at the cursor via the `app` overlay and modal keymap layer, Tab
-  accept into the dialog editor; row select/arg/prompt
+  ghost text at the cursor via the dialog tree or `app` overlay and modal
+  keymap layer, Tab accept into the dialog editor, custom dialog word accept /
+  Esc dismiss / space typing / Enter submit; row select/arg/prompt
   fallback with real `{value,title}` option shape, session.prompt payload with
   `delivery:"queue"`, board metadata.lastDispatch update, cancel/empty/
   unmatched-value warning/no-dialog error/non-session/session.prompt error/
@@ -125,7 +126,7 @@ Under `verification/artifacts/<run-id>/`:
 - `verify/steps.tsv` — timestamp, step name, exit code, exact command for every subprocess.
 - `verify/assertions.log` — every PASS/FAIL assertion with a short detail.
 - `verify/opencode-*.log`, `verify/opencode-installed-files.txt`, `verify/opencode-board-after-*.json` — installed OpenCode server plugin fake-host runs, gating (including real-shaped `chief.json` ended/nextTask denial), command output, uninstall, and board snapshots; `opencode-real-runtime.log` plus `opencode-real-runtime-server.log` record the isolated real OpenCode runtime attempt (sandbox localhost bind denial in this environment).
-- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-compose.js` — installed OpenCode TUI project-status panel plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, auto-open/toggle, styled theme-aware header/count/divider, tone glyphs/colors, bold name/muted detail with hanging indent, filtered/ordered wrapped blocks with blank separators, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
+- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-compose.js` — installed OpenCode TUI project-status panel plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost without glitching, Enter sends via `session.prompt`), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, auto-open/toggle, styled theme-aware header/count/divider, tone glyphs/colors, bold name/muted detail with hanging indent, filtered/ordered wrapped blocks with blank separators, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
 - `verify/summary.txt` — rendered source text assembled from the logs.
 - `visual-proof/verify-drive.png` — rendered terminal proof of real output.
 - `visual-proof/index.md` — file description, capture command, timestamp, limits.
@@ -173,7 +174,7 @@ when a feature fails.
 - `examples/board.example.json` — synthetic canonical board used by the command drive and `npm run example`.
 - `examples/chief-state-regression.example.json` — real-shaped `chief.json` with live `chief.sessionId` plus ended/nextTask/task-record session ids used by gating regression checks.
 - `opencode/plugin.js`, `opencode/install.mjs` — OpenCode V2 server board plugin source and temp-target install/uninstall layout.
-- `opencode/tui/{plugin.js,status.js,compose.js,suggest.js,runtime.js}`, `opencode/install-tui.mjs` — separate OpenCode V2 TUI project-status panel plugin source and temp-target install/uninstall layout.
+- `opencode/tui/{plugin.js,status.js,compose.js,compose-dialog.js,suggest.js,runtime.js}`, `opencode/install-tui.mjs` — separate OpenCode V2 TUI project-status panel plugin source and temp-target install/uninstall layout.
 - Feature details live in `features/`: `opencode-board.md`, `opencode-project-status-tui.md`, `evidence-check.md`, with the map in `features/README.md`.
 
 ## Does not cover

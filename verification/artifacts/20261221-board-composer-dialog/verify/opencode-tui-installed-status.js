@@ -1,0 +1,568 @@
+import { existsSync, watch as nodeWatch } from "node:fs";
+import { dirname } from "node:path";
+import { resolveBoardPath, readBoard } from "./board.js";
+
+export const HIDDEN_ROW_STATUSES = Object.freeze(["deleted", "archived"]);
+export const DEFAULT_PANEL_WIDTH = 42;
+export const MIN_CONTENT_WIDTH = 4;
+export const DEFAULT_POLL_INTERVAL_MS = 250;
+export const EMPTY_MESSAGE = "No active rows.";
+export const UNAVAILABLE_MESSAGE = "Project status unavailable";
+export const PANEL_TITLE = "Project status";
+export const HANGING_INDENT = "  ";
+export const TONE_ORDER = Object.freeze(["error", "warning", "success", "active", "neutral"]);
+export const TONE_GLYPHS = Object.freeze({
+  error: "✗",
+  warning: "!",
+  success: "✓",
+  active: "●",
+  neutral: "○",
+});
+
+const ERROR_TONE_RE = /\b(?:fail(?:s|ed|ing|ure)?|error(?:s|ed)?|blocked|red)\b/i;
+const WARNING_TONE_RE =
+  /\b(?:warn(?:ing|s)?|pending|await(?:s|ing|ed)?|open|deferred|parked|follow[- ]?up|blockers?)\b|\bnot verified\b|\bnot met\b/i;
+const SUCCESS_TONE_RE = /\b(?:pass(?:es|ed|ing)?|merge[ds]?|merges?|green|verified|live|done|closed)\b/i;
+const ACTIVE_TONE_RE =
+  /\b(?:running|working|building|verifier|scheduled|queued|started|active)\b|\bin[- ]progress\b/i;
+
+function nonEmptyString(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * A row is shown when it is still an ongoing project row. Deleted and archived
+ * rows (by status or metadata flag) are omitted; all other statuses, including
+ * pending, active, blocked, and custom names, remain visible in board order.
+ */
+export function isDisplayableRow(row) {
+  if (row === null || typeof row !== "object" || Array.isArray(row)) return false;
+  const status = typeof row.status === "string" ? row.status.trim().toLowerCase() : "";
+  if (!status || HIDDEN_ROW_STATUSES.includes(status)) return false;
+  if (row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)) {
+    if (row.metadata.deleted === true || row.metadata.archived === true) return false;
+  }
+  return true;
+}
+
+export function visibleRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.filter(isDisplayableRow);
+}
+
+export function compactSubject(value) {
+  const text = String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text || "(untitled)";
+}
+
+function normalizeStatus(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+function toneFromText(text) {
+  if (ERROR_TONE_RE.test(text)) return "error";
+  if (WARNING_TONE_RE.test(text)) return "warning";
+  if (SUCCESS_TONE_RE.test(text)) return "success";
+  if (ACTIVE_TONE_RE.test(text)) return "active";
+  return "neutral";
+}
+
+/**
+ * Deterministic project tone with priority error > warning > success > active
+ * > neutral. The subject is the primary source; a blocked/error row status
+ * escalates to error, and status supplies a tone when the subject is neutral.
+ * Word boundaries keep phrases like "blockers parked" out of the error tone.
+ */
+export function deriveTone(subject, status) {
+  const subjectTone = toneFromText(String(subject ?? ""));
+  const statusTone = toneFromText(normalizeStatus(status));
+  if (statusTone === "error") return "error";
+  if (subjectTone !== "neutral") return subjectTone;
+  return statusTone;
+}
+
+/**
+ * Splits a compacted subject at its first colon into a display name and
+ * detail while preserving the full subject (including the colon) in
+ * displayText. Subjects without a colon are all name.
+ */
+export function parseProjectSubject(value) {
+  const subject = compactSubject(value);
+  const match = /^([^:]+):\s*(.*)$/.exec(subject);
+  if (match) {
+    const name = match[1].trim();
+    const detail = match[2].trim();
+    if (name && detail) return { subject, name, detail, displayText: `${name}: ${detail}` };
+  }
+  return { subject, name: subject, detail: "", displayText: subject };
+}
+
+function readThemePath(root, path) {
+  let current = root;
+  for (const key of path.split(".")) {
+    if (current === null || current === undefined) return undefined;
+    try {
+      current = current[key];
+    } catch {
+      return undefined;
+    }
+  }
+  return current;
+}
+
+function pickThemeColor(roots, paths) {
+  for (const path of paths) {
+    for (const root of roots) {
+      const value = readThemePath(root, path);
+      if (typeof value === "string" && value.trim().length > 0) return value;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolves the OpenCode TUI semantic theme shape exposed as `context.theme`
+ * (`text.base`, `text.muted`, `text.feedback.*.base`, `border.base`,
+ * `hue.*` scales) into the panel's role colors. Missing or partial themes
+ * yield undefined roles so the host default foreground stays readable; no
+ * hardcoded colors are used.
+ */
+export function resolveThemePalette(theme) {
+  const roots = [];
+  const addRoot = (root) => {
+    if (root && (typeof root === "object" || typeof root === "function") && !roots.includes(root)) {
+      roots.push(root);
+    }
+  };
+  addRoot(theme);
+  addRoot(readThemePath(theme, "tokens"));
+  addRoot(readThemePath(theme, "colors"));
+  addRoot(readThemePath(theme, "theme"));
+  const header = pickThemeColor(roots, [
+    "hue.accent.200",
+    "hue.accent.400",
+    "hue.interactive.200",
+    "text.action.primary.focused",
+    "text.accent",
+    "accent",
+    "primary",
+  ]);
+  const name = pickThemeColor(roots, ["text.base", "base", "foreground"]);
+  const detail = pickThemeColor(roots, ["text.muted", "muted", "text.faint", "faint"]);
+  const divider = pickThemeColor(roots, [
+    "border.base",
+    "border",
+    "text.faint",
+    "faint",
+    "text.muted",
+    "muted",
+  ]);
+  const tones = {
+    error: pickThemeColor(roots, ["text.feedback.error.base", "feedback.error.base", "error"]),
+    warning: pickThemeColor(roots, ["text.feedback.warning.base", "feedback.warning.base", "warning"]),
+    success: pickThemeColor(roots, ["text.feedback.success.base", "feedback.success.base", "success"]),
+    active: pickThemeColor(roots, [
+      "hue.cyan.200",
+      "hue.cyan.400",
+      "hue.interactive.200",
+      "text.feedback.info.base",
+      "feedback.info.base",
+      "accent",
+      "hue.accent.200",
+    ]),
+    neutral: pickThemeColor(roots, ["text.muted", "muted", "text.faint", "faint"]),
+  };
+  return { header, divider, name, detail, tones };
+}
+
+function buildRowBlock(row, maxWidth) {
+  const subject = compactSubject(row?.subject);
+  const tone = deriveTone(subject, row?.status);
+  const glyph = TONE_GLYPHS[tone];
+  const parsed = parseProjectSubject(subject);
+  const bodyWidth = Math.max(1, maxWidth - 2);
+  const wrapped = wrapLine(parsed.displayText, bodyWidth);
+  if (wrapped.length === 0) return null;
+  const characters = Array.from(parsed.displayText);
+  const nameLength = parsed.detail
+    ? Array.from(parsed.name).length + 1
+    : Array.from(parsed.name).length;
+  let cursor = 0;
+  const lines = wrapped.map((wrappedLine, index) => {
+    const lineCharacters = Array.from(wrappedLine);
+    while (cursor < characters.length && characters[cursor] === " ") cursor += 1;
+    const offset = cursor;
+    cursor += lineCharacters.length;
+    const nameCount = Math.max(0, Math.min(lineCharacters.length, nameLength - offset));
+    const nameText = lineCharacters.slice(0, nameCount).join("");
+    const detailText = lineCharacters.slice(nameCount).join("");
+    const segments = [];
+    if (index === 0) {
+      segments.push({ role: "glyph", text: glyph }, { role: "space", text: " " });
+    } else {
+      segments.push({ role: "indent", text: HANGING_INDENT });
+    }
+    if (nameText) segments.push({ role: "name", text: nameText });
+    if (detailText) segments.push({ role: "detail", text: detailText });
+    return {
+      text: `${index === 0 ? `${glyph} ` : HANGING_INDENT}${wrappedLine}`,
+      segments,
+    };
+  });
+  return {
+    id: row?.id,
+    subject,
+    status: row?.status,
+    tone,
+    glyph,
+    name: parsed.name,
+    detail: parsed.detail,
+    lines,
+  };
+}
+
+export function contentWidth(width = DEFAULT_PANEL_WIDTH) {
+  const numeric = Number(width);
+  const columns = Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : DEFAULT_PANEL_WIDTH;
+  return Math.max(MIN_CONTENT_WIDTH, columns - 2);
+}
+
+export function truncateLine(value, maxWidth) {
+  const text = String(value ?? "");
+  const width = Math.max(1, Math.floor(Number(maxWidth) || 1));
+  const characters = Array.from(text);
+  if (characters.length <= width) return text;
+  if (width === 1) return "…";
+  return `${characters.slice(0, width - 1).join("")}…`;
+}
+
+/**
+ * Wraps text at word boundaries to fit maxWidth columns. Embedded newlines,
+ * tabs, and control characters collapse to single spaces first. Words are
+ * preserved in order; a word longer than maxWidth alone is split into
+ * maxWidth-sized chunks. Lines never carry leading/trailing spaces and no
+ * characters are dropped.
+ */
+export function wrapLine(value, maxWidth) {
+  const width = Math.max(1, Math.floor(Number(maxWidth) || 1));
+  const text = String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return [];
+  const lines = [];
+  let current = "";
+  let currentLength = 0;
+  const flush = () => {
+    if (currentLength > 0) {
+      lines.push(current);
+      current = "";
+      currentLength = 0;
+    }
+  };
+  for (const word of text.split(" ")) {
+    const characters = Array.from(word);
+    if (characters.length <= width) {
+      const needed = currentLength === 0 ? characters.length : currentLength + 1 + characters.length;
+      if (needed <= width) {
+        current = currentLength === 0 ? characters.join("") : `${current} ${characters.join("")}`;
+        currentLength = needed;
+      } else {
+        flush();
+        current = characters.join("");
+        currentLength = characters.length;
+      }
+      continue;
+    }
+    // Only an unbreakable token wider than the pane is split by characters.
+    flush();
+    let index = 0;
+    while (characters.length - index > width) {
+      lines.push(characters.slice(index, index + width).join(""));
+      index += width;
+    }
+    const remainder = characters.slice(index);
+    current = remainder.join("");
+    currentLength = remainder.length;
+  }
+  flush();
+  return lines;
+}
+
+function malformedDetail(error) {
+  if (error && typeof error === "object" && error.code === "ENOENT") return null;
+  const message = String(error?.message ?? "");
+  if (typeof error?.code === "string" && error.code !== "ENOENT" && !/^(EACCES|EPERM)$/.test(error.code)) {
+    return "Board file is unreadable.";
+  }
+  if (/Invalid|empty/i.test(message)) return "Board file is malformed.";
+  return "Board file is unreadable.";
+}
+
+/**
+ * Reads the shared board through the canonical resolver and returns a small,
+ * safe render snapshot. Missing files and empty boards are empty; malformed
+ * files/config are reported as an unavailable view rather than throwing.
+ */
+export function readStatusSnapshot(options = {}) {
+  const env = options.env ?? process.env;
+  const cwd = options.cwd;
+
+  let boardPath;
+  try {
+    boardPath = resolveBoardPath({ env, cwd, boardPath: options.boardPath });
+  } catch {
+    return {
+      kind: "error",
+      boardPath: null,
+      rows: [],
+      message: UNAVAILABLE_MESSAGE,
+      detail: "Board config is invalid.",
+    };
+  }
+
+  let board;
+  try {
+    board = readBoard(boardPath);
+  } catch (error) {
+    if (error && typeof error === "object" && error.code === "ENOENT") {
+      return {
+        kind: "empty",
+        boardPath,
+        rows: [],
+        message: EMPTY_MESSAGE,
+        detail: null,
+      };
+    }
+    return {
+      kind: "error",
+      boardPath,
+      rows: [],
+      message: UNAVAILABLE_MESSAGE,
+      detail: malformedDetail(error),
+    };
+  }
+
+  const rows = visibleRows(board.rows).map((row) => ({
+    id: row.id,
+    subject: row.subject,
+    status: row.status,
+  }));
+
+  if (rows.length === 0) {
+    return {
+      kind: "empty",
+      boardPath,
+      rows: [],
+      message: EMPTY_MESSAGE,
+      detail: null,
+    };
+  }
+
+  return {
+    kind: "rows",
+    boardPath,
+    rows,
+    message: null,
+    detail: null,
+  };
+}
+
+export function sameSnapshot(left, right) {
+  if (!left || !right) return false;
+  if (
+    left.kind !== right.kind ||
+    left.boardPath !== right.boardPath ||
+    left.message !== right.message ||
+    left.detail !== right.detail ||
+    left.rows.length !== right.rows.length
+  ) {
+    return false;
+  }
+  for (let index = 0; index < left.rows.length; index += 1) {
+    const a = left.rows[index];
+    const b = right.rows[index];
+    if (a.id !== b.id || a.subject !== b.subject || a.status !== b.status) return false;
+  }
+  return true;
+}
+
+/**
+ * Structured panel model: styled header/divider plus project blocks whose
+ * lines carry semantic segment roles (glyph/name/detail) and a two-column
+ * hanging indent under the project name. Empty and error views stay wrapped
+ * so no content is truncated away.
+ */
+export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
+  const maxWidth = contentWidth(width);
+  const safeSnapshot = snapshot && typeof snapshot === "object" ? snapshot : null;
+  const rows =
+    safeSnapshot?.kind === "rows" && Array.isArray(safeSnapshot.rows)
+      ? safeSnapshot.rows
+      : [];
+  const header = truncateLine(`${PANEL_TITLE} · ${rows.length}`, maxWidth);
+  const divider = "─".repeat(maxWidth);
+  const blocks = [];
+  for (const row of rows) {
+    const block = buildRowBlock(row, maxWidth);
+    if (block) blocks.push(block);
+  }
+  const messages = [];
+  if (blocks.length === 0) {
+    if (safeSnapshot?.kind === "rows") {
+      messages.push(...wrapLine(EMPTY_MESSAGE, maxWidth).map((text) => ({ role: "muted", text })));
+    } else if (safeSnapshot?.kind === "empty") {
+      messages.push(
+        ...wrapLine(safeSnapshot.message || EMPTY_MESSAGE, maxWidth).map((text) => ({
+          role: "muted",
+          text,
+        })),
+      );
+    } else if (safeSnapshot?.kind === "error") {
+      messages.push(
+        ...wrapLine(safeSnapshot.message || UNAVAILABLE_MESSAGE, maxWidth).map((text) => ({
+          role: "error",
+          text,
+        })),
+      );
+      if (nonEmptyString(safeSnapshot.detail)) {
+        messages.push(
+          ...wrapLine(safeSnapshot.detail, maxWidth).map((text) => ({ role: "muted", text })),
+        );
+      }
+    } else {
+      messages.push(
+        ...wrapLine(UNAVAILABLE_MESSAGE, maxWidth).map((text) => ({ role: "error", text })),
+      );
+    }
+  }
+  return { width: maxWidth, header, divider, count: rows.length, blocks, messages };
+}
+
+/**
+ * Plain body lines for a snapshot (no header/divider): each project block has
+ * a tone glyph/marker, inline name and detail, a two-column hanging indent on
+ * continuation lines, and one blank line between blocks.
+ */
+export function statusLines(snapshot, width = DEFAULT_PANEL_WIDTH) {
+  const model = buildPanelModel(snapshot, width);
+  const lines = [];
+  if (model.blocks.length > 0) {
+    model.blocks.forEach((block, index) => {
+      if (index > 0) lines.push("");
+      for (const line of block.lines) lines.push(line.text);
+    });
+    return lines;
+  }
+  for (const message of model.messages) lines.push(message.text);
+  return lines;
+}
+
+/**
+ * Watches the resolved board directory so create/change/rename/delete events
+ * refresh promptly. A light poll retries directory discovery (including a
+ * missing parent directory) and acts as a cross-platform fallback. Atomic
+ * board writes replace the file via rename, so watching the directory covers
+ * inode replacement as well as ordinary writes.
+ */
+export function startStatusWatcher(options = {}) {
+  const onChange = options.onChange;
+  if (typeof onChange !== "function") {
+    throw new TypeError("startStatusWatcher requires an onChange callback");
+  }
+  const env = options.env ?? process.env;
+  const cwd = options.cwd;
+  const explicitBoardPath = options.boardPath;
+  const debounceMs = Number.isFinite(Number(options.debounceMs))
+    ? Math.max(0, Number(options.debounceMs))
+    : 30;
+  const pollIntervalMs = Number.isFinite(Number(options.pollIntervalMs))
+    ? Math.max(10, Number(options.pollIntervalMs))
+    : DEFAULT_POLL_INTERVAL_MS;
+  const fsWatch = typeof options.watchImpl === "function" ? options.watchImpl : nodeWatch;
+  const exists = typeof options.existsSync === "function" ? options.existsSync : existsSync;
+
+  let disposed = false;
+  let debounceTimer;
+  let dirWatcher;
+  let watchedDir = null;
+
+  const schedule = () => {
+    if (disposed || debounceTimer) return;
+    debounceTimer = setTimeout(() => {
+      debounceTimer = undefined;
+      if (disposed) return;
+      try {
+        onChange();
+      } catch {
+        // A render callback must not tear down the watcher.
+      }
+    }, debounceMs);
+    debounceTimer.unref?.();
+  };
+
+  const closeDirWatcher = () => {
+    if (dirWatcher) {
+      try {
+        dirWatcher.close();
+      } catch {}
+    }
+    dirWatcher = undefined;
+    watchedDir = null;
+  };
+
+  const resolveDir = () => {
+    try {
+      return dirname(resolveBoardPath({ env, cwd, boardPath: explicitBoardPath }));
+    } catch {
+      return null;
+    }
+  };
+
+  const attach = () => {
+    if (disposed) return;
+    const dir = resolveDir();
+    if (!dir) {
+      closeDirWatcher();
+      return;
+    }
+    if (watchedDir === dir && dirWatcher) return;
+    closeDirWatcher();
+    if (!exists(dir)) return;
+    try {
+      const next = fsWatch(dir, { persistent: false }, () => schedule());
+      next?.on?.("error", () => {
+        if (dirWatcher === next) closeDirWatcher();
+      });
+      dirWatcher = next;
+      watchedDir = dir;
+    } catch {
+      dirWatcher = undefined;
+      watchedDir = null;
+    }
+  };
+
+  attach();
+  const interval = setInterval(() => {
+    if (disposed) return;
+    attach();
+    schedule();
+  }, pollIntervalMs);
+  interval.unref?.();
+
+  return function stopStatusWatcher() {
+    if (disposed) return;
+    disposed = true;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = undefined;
+    clearInterval(interval);
+    closeDirWatcher();
+  };
+}
