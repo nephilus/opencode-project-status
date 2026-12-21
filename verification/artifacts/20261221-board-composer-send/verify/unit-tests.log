@@ -1,0 +1,57 @@
+npm notice run opencode-project-status@0.1.0 test
+npm notice run node --test test/*.test.js
+✔ resolveBoardPath precedence: explicit, env, config, default (5.7153ms)
+✔ defaultBoardPath uses an existing MOSHI_STATE_DIR board for compatibility (2.201382ms)
+✔ readBoard missing file returns empty board; malformed boards are rejected (5.042137ms)
+✔ upsertRow creates, updates, preserves metadata, and deleteRow removes (2.037836ms)
+✔ writeBoard writes readable JSON atomically with 0600 file and 0700 new parent (4.479452ms)
+✔ atomicWriteFile replaces existing file and leaves no temp files (5.204065ms)
+✔ formatBoard and formatRow render readable status lines (0.659099ms)
+✔ installer copies plugin and shared helper into temp HOME, is idempotent, and installed plugin runs (214.348183ms)
+✔ uninstall removes only installed plugin/helper files and leaves omp, Pi, and unrelated files untouched (805.862412ms)
+✔ installer refuses without explicit target, refuses unsafe targets, and refuses to overwrite or remove foreign files (564.419749ms)
+✔ installer falls back to <target-home>/.config when XDG_CONFIG_HOME is unset (134.678939ms)
+✔ opencode plugin registers project_status tool and project-status command with matching schema (8.474401ms)
+✔ opencode tool lists missing board, upserts, updates while preserving owner/metadata/nextId, and deletes (18.447651ms)
+✔ opencode tool fails closed on invalid JSON, invalid rows, unknown actions, and leaves board unmutated (16.780821ms)
+✔ opencode plugin board path precedence: explicit option, env, config, then default (11.045309ms)
+✔ opencode command shows board via ctx.ui.notify when present and stdout fallback when absent (111.516277ms)
+✔ opencode Chief-session gating trusts only explicit live Chief fields, not ended/nextTask/task session ids (10.714998ms)
+✔ opencode Chief-session gating allows matching chief.json and silently no-ops on missing or mismatched chief.json (5.663731ms)
+✔ TUI installer copies its own plugin directory into temp HOME, is idempotent, and installed plugin loads (239.2893ms)
+✔ TUI uninstall removes only its own files and leaves server plugin, unrelated files, and sentinels untouched (808.895704ms)
+✔ TUI installer refuses missing/unsafe targets and modified or foreign files (502.614817ms)
+✔ TUI plugin registers real session.panel/app slots and keymap toggle, auto-opens on session routes (9.361678ms)
+✔ TUI panel renders visible rows in board order with wrapping, blank blocks, and safe empty/malformed boards (16.6532ms)
+✔ TUI panel wraps long subjects and unbreakable tokens into readable blocks across widths (7.101821ms)
+✔ TUI panel refreshes on board file changes and on session route/session changes (56.259091ms)
+✔ TUI panel renders real JSX tree styling from host theme tokens for header, glyphs, names, details, and divider (4.541652ms)
+✔ TUI panel falls back to readable unstyled host defaults when theme tokens are missing or partial (5.298079ms)
+✔ TUI compose selects a row, prompts in its own dialog, sends row context plus input, and records metadata.lastDispatch (6.373687ms)
+✔ TUI compose accepts a row id or subject prefix argument without opening the select dialog (5.635762ms)
+✔ TUI compose falls back to a validated row-id prompt when dialog.select is unavailable (3.528714ms)
+✔ TUI compose cancel or empty input toasts info and never sends (4.430961ms)
+✔ TUI compose warns with the unmatched select value instead of silently cancelling (5.736358ms)
+✔ TUI compose errors when the host offers neither dialog.select nor dialog.prompt (2.092277ms)
+✔ TUI compose on a non-session route toasts a warning and never sends (2.161458ms)
+✔ TUI compose session.prompt error toasts the error and leaves the board unchanged (2.760248ms)
+✔ TUI compose errors when session.prompt is unavailable and never falls back to session.generate (2.607301ms)
+✔ TUI compose sends through session.prompt and never calls the one-shot session.generate API (4.660137ms)
+✔ readStatusSnapshot keeps visible rows in board order and formats one safe line per row (17.846837ms)
+✔ missing, empty, deleted-only, malformed, and invalid-config boards are safe (11.787884ms)
+✔ wrapLine wraps at word boundaries, preserves all content, and never leaves trailing spaces (2.510891ms)
+✔ narrow widths use a sane minimum and do not loop or lose content (0.849429ms)
+✔ status watcher refreshes on created, replaced, and removed board files and stops on dispose (133.247776ms)
+✔ status watcher retries a missing parent directory and then tracks changes (46.279805ms)
+✔ tone derivation follows error > warning > success > active > neutral with real board subjects (3.503621ms)
+✔ project subject parsing keeps every word and styles the name before the first colon (1.585662ms)
+✔ panel model styles role segments with hanging indent and wraps without losing subject words (3.114008ms)
+✔ theme palette resolves OpenCode semantic tokens and safely falls back when missing or partial (5.298702ms)
+ℹ tests 47
+ℹ suites 0
+ℹ pass 47
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1914.942732
