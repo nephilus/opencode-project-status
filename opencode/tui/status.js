@@ -209,7 +209,15 @@ export function resolveThemePalette(theme) {
     "primary",
   ]);
   const name = pickThemeColor(roots, ["text.base", "base", "foreground"]);
-  const detail = pickThemeColor(roots, ["text.muted", "muted", "text.faint", "faint"]);
+  // Detail text uses the readable base foreground before falling back to muted.
+  // The muted grey alone is too faint against the live OpenCode theme.
+  const detail = pickThemeColor(roots, [
+    "text.base",
+    "base",
+    "foreground",
+    "text.muted",
+    "muted",
+  ]);
   const divider = pickThemeColor(roots, [
     "border.base",
     "border",
@@ -236,27 +244,28 @@ export function resolveThemePalette(theme) {
   return { header, divider, name, detail, tones };
 }
 
-function buildRowBlock(row, maxWidth) {
+function buildRowBlock(row, maxWidth, index) {
   const subject = compactSubject(row?.subject);
   const tone = deriveTone(subject, row?.status);
   const glyph = TONE_GLYPHS[tone];
   const parsed = parseProjectSubject(subject);
   const bodyWidth = Math.max(1, maxWidth - 2);
-  const nameText = `#${row?.id} ${parsed.name}`;
+  const displayLabel = `#${index}`;
+  const nameText = `${displayLabel} ${parsed.name}`;
   const nameLines = wrapLine(nameText, bodyWidth);
   if (nameLines.length === 0) return null;
   const detailLines = parsed.detail ? wrapLine(parsed.detail, bodyWidth) : [];
   const lines = [];
-  nameLines.forEach((wrappedLine, index) => {
+  nameLines.forEach((wrappedLine, lineIndex) => {
     const segments = [];
-    if (index === 0) {
+    if (lineIndex === 0) {
       segments.push({ role: "glyph", text: glyph }, { role: "space", text: " " });
     } else {
       segments.push({ role: "indent", text: HANGING_INDENT });
     }
     if (wrappedLine) segments.push({ role: "name", text: wrappedLine });
     lines.push({
-      text: `${index === 0 ? `${glyph} ` : HANGING_INDENT}${wrappedLine}`,
+      text: `${lineIndex === 0 ? `${glyph} ` : HANGING_INDENT}${wrappedLine}`,
       segments,
     });
   });
@@ -271,6 +280,8 @@ function buildRowBlock(row, maxWidth) {
   }
   return {
     id: row?.id,
+    index,
+    displayLabel,
     subject,
     status: row?.status,
     category: categoryForRow(row),
@@ -286,6 +297,8 @@ function buildRowBlock(row, maxWidth) {
 export function contentWidth(width = DEFAULT_PANEL_WIDTH) {
   const numeric = Number(width);
   const columns = Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : DEFAULT_PANEL_WIDTH;
+  // The sidebar box has one column of padding on each side, so the content
+  // width is columns - 2, with a 4-column floor for very narrow panes.
   return Math.max(MIN_CONTENT_WIDTH, columns - 2);
 }
 
@@ -453,9 +466,11 @@ export function sameSnapshot(left, right) {
  * Structured panel model: styled header/divider plus categories in fixed
  * order (Apps, Homelab, Dev Tooling). Each group carries wrapped heading
  * lines and project blocks whose lines carry semantic segment roles
- * (glyph/name/detail). The name line is `#<id> <name>` in bold base text;
- * detail lines are grey data fields under a two-column hanging indent. Empty
- * and error views stay wrapped so no content is truncated away.
+ * (glyph/name/detail). Rows are renumbered sequentially in display order; the
+ * board id is retained on the block for actions. The name line is
+ * `#<index> <name>`; detail lines sit under a two-column hanging indent.
+ * Every emitted line fits within contentWidth(width), wrapping rather than
+ * truncating content. Empty and error views stay wrapped too.
  */
 export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
   const maxWidth = contentWidth(width);
@@ -464,21 +479,29 @@ export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
     safeSnapshot?.kind === "rows" && Array.isArray(safeSnapshot.rows)
       ? safeSnapshot.rows.filter((row) => !isOperationsRow(row))
       : [];
-  const byCategory = new Map(CATEGORIES.map((category) => [category.title, []]));
-  let count = 0;
+  const rowsByCategory = new Map(CATEGORIES.map((category) => [category.title, []]));
   for (const row of candidateRows) {
-    const block = buildRowBlock(row, maxWidth);
-    if (!block) continue;
-    byCategory.get(block.category).push(block);
-    count += 1;
+    rowsByCategory.get(categoryForRow(row)).push(row);
+  }
+  let count = 0;
+  const groups = [];
+  for (const category of CATEGORIES) {
+    const blocks = [];
+    for (const row of rowsByCategory.get(category.title)) {
+      const block = buildRowBlock(row, maxWidth, count + 1);
+      if (!block) continue;
+      count += 1;
+      blocks.push(block);
+    }
+    if (blocks.length === 0) continue;
+    groups.push({
+      title: category.title,
+      headingLines: wrapLine(category.title, maxWidth),
+      blocks,
+    });
   }
   const header = truncateLine(`${PANEL_TITLE} · ${count}`, maxWidth);
   const divider = "─".repeat(maxWidth);
-  const groups = CATEGORIES.map((category) => ({
-    title: category.title,
-    headingLines: wrapLine(category.title, maxWidth),
-    blocks: byCategory.get(category.title),
-  })).filter((group) => group.blocks.length > 0);
   const messages = [];
   if (count === 0) {
     if (safeSnapshot?.kind === "rows") {

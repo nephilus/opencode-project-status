@@ -32,23 +32,33 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   `Dev Tooling` (every other project). `CATEGORIES` and `categoryForRow(row)` in
   `status.js` are the single deterministic mapping: classification uses the
   project name before the first colon, lowercased with `-`, `_`, and spaces
-  normalized, and unmatched names fall into `Dev Tooling`. Category headings
-  are bold `text.base` and wrap at narrow widths. Each row's first line is the
-  shape-distinct tone glyph plus `#<id> <project name>` in bold `text.base`
-  (`✗` error, `!` warning, `✓` success, `●` active, `○` neutral), where the id
-  is the board row id (not the array position). The detail text after the first
-  colon wraps below as grey `text.muted` data lines with a two-column hanging
-  indent (`  detail`); the first line carries only the glyph, `#<id>`, and the
-  project name. There is no blank line between rows; one blank line separates
-  category groups and one follows the header/divider (no trailing spaces on any
-  line). Tones are deterministic by priority error > warning > success >
-  active > neutral. Subject whitespace and embedded newlines/tabs collapse to
-  single spaces; name and detail word-wrap at word boundaries to the sidebar
-  content width (`width - 2` columns padding, minimum sane content width 4
-  columns) with two columns reserved for glyph/indent, preserving every word
-  with no `…` truncation. Only a single unbreakable token wider than the content
-  width is split into width-sized chunks. Width changes are read reactively and
-  re-wrap. Missing, empty, and deleted-only boards render header count 0,
+  normalized, and unmatched names fall into `Dev Tooling`. Rows are renumbered
+  sequentially `#1`, `#2`, ... in display order across the sorted categories
+  (each category keeps board order inside it); each block retains its real
+  board `id`, `subject`, and `status` for actions, and compose still selects
+  board rows by board id. Category headings are bold `text.base` and wrap at
+  narrow widths. Each row's first line is the shape-distinct tone glyph plus
+  `#<index> <project name>` in plain-weight `text.base` (`✗` error, `!` warning,
+  `✓` success, `●` active, `○` neutral), with no per-segment `<b>`/`<strong>`
+  anywhere inside item lines; bold is reserved for the panel title and category
+  headings. The detail text after the first colon wraps below as readable
+  `text.base` data lines (falling back to `text.muted` only when the base tokens
+  are absent; the live theme's muted grey was too faint) with a two-column
+  hanging indent (`  detail`); the first line carries only the glyph,
+  `#<index>`, and the project name. There is no blank line between rows; one
+  blank line separates category groups and one follows the header/divider (no
+  trailing spaces on any line). Tones are deterministic by priority error >
+  warning > success > active > neutral. Subject whitespace and embedded
+  newlines/tabs collapse to single spaces; name and detail word-wrap at word
+  boundaries to the sidebar content width (`contentWidth = max(4, width - 2)`
+  for the box's one-column left/right padding, default width 42) with two
+  columns reserved for glyph/indent, preserving every word with no `…`
+  truncation in rows. Only a single unbreakable token wider than the content
+  width is split into width-sized chunks; every emitted line in
+  `buildPanelModel`/`statusLines` is guaranteed to be at most `contentWidth`
+  columns, including the glyph+space prefix (name/detail bodies wrap to
+  `maxWidth - 2`), wrapped headings, the truncating header, and the exact-width
+  divider. Width changes are read reactively and re-wrap. Missing, empty, and deleted-only boards render header count 0,
   divider, and `No active rows.`; malformed JSON/schema/rows render header count
   0, divider, `Project status unavailable` + `Board file is malformed.`;
   invalid config renders `Project status unavailable` + `Board config is
@@ -184,8 +194,9 @@ node opencode/install-tui.mjs install --target-home <temp-home>
 Start OpenCode; in a session, the `Project status` board appears automatically
 inside the default right sidebar (`sidebar.content`) for the active session and
 shows ongoing board rows grouped under `Apps`, `Homelab`, and `Dev Tooling`
-headings, each with a `#<id> <name>` line and muted wrapped detail lines below
-(no blank lines between rows). Press the host `<leader>b`
+headings, each with a sequentially renumbered `#<index> <name>` plain-weight
+line and readable base-color wrapped detail lines below (no blank lines between
+rows). Press the host `<leader>b`
 (`session.sidebar.toggle`) to hide the
 sidebar and press it again to bring the sidebar and board back. Press
 `<leader>d` (default leader `ctrl+x`) or run **Project status: Toggle project
@@ -227,11 +238,12 @@ then:
    restoring the board, auto-show on route change after a toggle-off, styled
    category-grouped rendering with theme token assertions on real JSX props,
    deleted/archived and operations-row exclusion, category headings in
-   Apps/Homelab/Dev Tooling order, `#<id> <name>` first lines, newline/tab
-   collapse, word wrapping with no per-row blank spacer, narrow-width re-wrap of
-   headings/names/details with hanging indent and content preservation, reactive
-   width change back to wide, no trailing spaces, missing-theme fallback (same
-   text/bold hierarchy, no hardcoded colors), no session id rendering nothing,
+   Apps/Homelab/Dev Tooling order, sequential `#<index> <name>` first lines,
+   newline/tab collapse, word wrapping with no per-row blank spacer,
+   narrow-width re-wrap of headings/names/details within content width with
+   hanging indent and content preservation, reactive width change back to wide,
+   no trailing spaces, missing-theme fallback (same text and header/heading-only
+   bold hierarchy, no hardcoded colors), no session id rendering nothing,
    missing/malformed boards, reactive
    board file refresh (watcher), session-change refresh (watcher disabled), and
    the compose journey with the sidebar hidden to prove compose is independent
@@ -268,8 +280,9 @@ route change, compose with the sidebar hidden, compose session.prompt
 dispatch/cancel/non-session/error/missing-prompt/fallback journeys, compose
 dialog suggestions model/ghost/Tab-accept journey, custom-dialog
 Tab/word/Esc/space/Enter journey, styled header/divider/category-heading/
-tone/name/detail JSX props and theme colors, filtered/ordered category groups
-with `#<id> <name>` first lines, hidden operations rows and count, no per-row
+tone/name/detail JSX props and theme colors (no row `<b>`/`<strong>`, detail
+uses base foreground), filtered/ordered category groups with sequential
+`#<index> <name>` first lines, hidden operations rows and count, no per-row
 blank spacer, width re-wrap without content loss, missing-theme fallback,
 empty/malformed, watcher/session refresh, board modes), and uninstall
 cleanup/idempotence.
