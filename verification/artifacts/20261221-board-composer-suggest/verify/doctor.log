@@ -1,11 +1,11 @@
 run_id=20261221-board-composer-suggest
-root=/home/donomarchym/Work/opencode-project-status
+root=<owner-home>/Work/opencode-project-status
 scratch=/tmp/verify-opencode-project-status-20261221-board-composer-suggest
 node=v26.13.1
 opencode=/usr/sbin/opencode
-capture_proof=/home/donomarchym/.agents/pstack/enforce/capture-proof
+capture_proof=<owner-home>/.agents/pstack/enforce/capture-proof
 PASS doctor.node Node >= 22 (v26.13.1)
-PASS doctor.capture-proof /home/donomarchym/.agents/pstack/enforce/capture-proof executable
+PASS doctor.capture-proof <owner-home>/.agents/pstack/enforce/capture-proof executable
 PASS doctor.file.package.json exists
 PASS doctor.file.src/board.js exists
 PASS doctor.file.src/board-actions.js exists
