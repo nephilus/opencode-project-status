@@ -139,21 +139,17 @@ export async function loadOpentuiRuntime() {
   }
   if (
     typeof solidRuntime?.createElement !== "function" ||
-    typeof solidRuntime?.createComponent !== "function" ||
     typeof solidRuntime?.setProp !== "function" ||
     typeof solidRuntime?.insertNode !== "function" ||
     typeof solidRuntime?.insert !== "function" ||
     typeof solidRuntime?.effect !== "function" ||
-    typeof solid?.createSignal !== "function" ||
-    !solid?.Show
+    typeof solid?.createSignal !== "function"
   ) {
     return null;
   }
   return {
     createElement: solidRuntime.createElement,
-    createComponent: solidRuntime.createComponent,
     createSignal: solid.createSignal,
-    Show: solid.Show,
     setProp: solidRuntime.setProp,
     insertNode: solidRuntime.insertNode,
     createTextNode: solidRuntime.createTextNode,
@@ -189,74 +185,72 @@ function getShared(context) {
 }
 
 /**
- * Builds the ghost overlay renderable. The host's `createElement(tag)` takes
- * only the tag name (extra arguments are ignored), so props are applied with
- * `setProp` and children are attached with `insertNode` — the same calls the
- * JSX compiler emits for `@opentui/solid` nodes.
+ * Builds the ghost overlay renderable as a static absolute-positioned box.
  *
- * `ghost()` carries screen coordinates; when an origin accessor is provided
- * (the dialog content root), the overlay is positioned relative to that root
- * so it paints inside the dialog's own portal tree.
+ * The host dialog tree is built by hand (`createElement` + `insertNode`), and
+ * the host's `insert(parent, dynamicChild)` is a dynamic-child replacement for
+ * the parent's whole child list: when the accessor resolves to `undefined`, the
+ * host reconciler `j()` clears every child of the parent (including the
+ * dialog's static header/textarea siblings). Never attach the ghost to a
+ * container that also holds static children via `insert(parent, memo)`. Keep a
+ * static box child of the dialog root and toggle its `visible` / position /
+ * text with render effects instead, so hiding the ghost only hides its own
+ * box.
  */
 export function createGhostNodeFromSignal(runtime, getGhost, options = {}) {
   if (!runtime || typeof getGhost !== "function") return null;
   const color = options.color;
   const origin = options.origin;
   const zIndex = options.zIndex ?? 1000;
-  return runtime.createComponent(runtime.Show, {
-    get when() {
-      return getGhost();
-    },
-    // The Show children function is called with an accessor by Solid, but the
-    // accessor throws once `when` turns falsy (host solid-js Show at
-    // /usr/lib/opencode/opencode 173296392: `if(!En(n))throw _e("Show")`).
-    // Never capture it inside another reactive effect: read the raw ghost
-    // signal instead so hiding the ghost on the next keystroke cannot throw
-    // into the plugin dialog error boundary and clear the dialog.
-    children: () => {
-      const box = runtime.createElement("box");
-      const text = runtime.createElement("text");
-      runtime.insertNode(box, text);
-      runtime.setProp(box, "position", "absolute");
-      runtime.setProp(box, "height", 1);
-      runtime.setProp(box, "zIndex", zIndex);
-      runtime.setProp(box, "left", 0);
-      runtime.setProp(box, "top", 0);
-      runtime.setProp(text, "wrapMode", "none");
-      if (color) runtime.setProp(text, "fg", color);
-      const applyPosition = () => {
-        const ghost = getGhost();
-        if (!ghost) return;
-        let x = ghost.x;
-        let y = ghost.y;
-        if (typeof origin === "function") {
-          const base = origin();
-          if (base && Number.isFinite(base.x) && Number.isFinite(base.y)) {
-            x -= base.x;
-            y -= base.y;
-          }
-        }
-        runtime.setProp(box, "left", x);
-        runtime.setProp(box, "top", y);
-      };
+  const box = runtime.createElement("box");
+  const text = runtime.createElement("text");
+  runtime.insertNode(box, text);
+  runtime.setProp(box, "position", "absolute");
+  runtime.setProp(box, "height", 1);
+  runtime.setProp(box, "zIndex", zIndex);
+  runtime.setProp(box, "left", 0);
+  runtime.setProp(box, "top", 0);
+  runtime.setProp(box, "visible", false);
+  runtime.setProp(text, "wrapMode", "none");
+  if (color) runtime.setProp(text, "fg", color);
+
+  const applyPosition = () => {
+    const ghost = getGhost();
+    if (!ghost) {
+      runtime.setProp(box, "visible", false);
+      return;
+    }
+    let x = ghost.x;
+    let y = ghost.y;
+    if (typeof origin === "function") {
+      const base = origin();
+      if (base && Number.isFinite(base.x) && Number.isFinite(base.y)) {
+        x -= base.x;
+        y -= base.y;
+      }
+    }
+    runtime.setProp(box, "left", x);
+    runtime.setProp(box, "top", y);
+    runtime.setProp(box, "visible", true);
+  };
+
+  if (typeof runtime.insert === "function") {
+    runtime.insert(text, () => {
+      const ghost = getGhost();
+      return ghost ? ghost.text : "";
+    });
+  } else if (typeof runtime.createTextNode === "function") {
+    const ghost = getGhost();
+    runtime.insertNode(text, runtime.createTextNode(ghost ? ghost.text : ""));
+  }
+  if (typeof runtime.effect === "function") {
+    runtime.effect(() => {
       applyPosition();
-      if (typeof runtime.insert === "function") {
-        runtime.insert(text, () => {
-          const ghost = getGhost();
-          return ghost ? ghost.text : "";
-        });
-      } else if (typeof runtime.createTextNode === "function") {
-        const ghost = getGhost();
-        runtime.insertNode(text, runtime.createTextNode(ghost ? ghost.text : ""));
-      }
-      if (typeof runtime.effect === "function") {
-        runtime.effect(() => {
-          applyPosition();
-        });
-      }
-      return box;
-    },
-  });
+    });
+  } else {
+    applyPosition();
+  }
+  return box;
 }
 
 function createGhostNode(shared) {

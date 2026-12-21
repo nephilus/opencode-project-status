@@ -8,10 +8,13 @@
  * the textarea and paint above it.
  *
  * The renderable tree is built with the host's `@opentui/solid` runtime
- * primitives (`createElement`, `setProp`, `insertNode`, `insert`,
- * `createComponent`) and plain `solid-js` signals. When those primitives or the
- * dialog show/clear API are unavailable (unit-test fake hosts), callers fall
- * back to `ui.dialog.prompt`.
+ * primitives (`createElement`, `setProp`, `insertNode`, `insert`, `effect`) and
+ * plain `solid-js` signals. Static children are attached with `insertNode`; the
+ * ghost is a static child whose visible/position/text props update reactively,
+ * never a dynamic `insert(root, memo)` child (host `insert` clears all sibling
+ * children of the parent when its accessor becomes undefined). When those
+ * primitives or the dialog show/clear API are unavailable (unit-test fake
+ * hosts), callers fall back to `ui.dialog.prompt`.
  */
 
 export const COMPOSE_DIALOG_SUBMIT_COMMAND_ID = "dialog.prompt.submit";
@@ -26,7 +29,6 @@ export function canUseCustomComposeDialog(context, runtime) {
   if (typeof runtime.setProp !== "function" || typeof runtime.insertNode !== "function") {
     return false;
   }
-  if (typeof runtime.createComponent !== "function" || !runtime.Show) return false;
   if (typeof runtime.createSignal !== "function") return false;
   if (typeof runtime.effect !== "function" || typeof runtime.insert !== "function") return false;
   return true;
@@ -121,10 +123,11 @@ export function buildComposeDialogElement(runtime, options) {
 
     const ghostNode = typeof getGhostNode === "function" ? getGhostNode() : null;
     if (ghostNode) {
-      // The ghost is a Show component (a memo), so attach it with insert() the
-      // way compiled JSX attaches dynamic children; insertNode is for static nodes.
-      if (typeof runtime.insert === "function") runtime.insert(root, ghostNode);
-      else runtime.insertNode(root, ghostNode);
+      // The ghost box is a static child whose visible/position/text props are
+      // updated by render effects. Do not attach it with insert(root, ...):
+      // the host's dynamic-child insert clears every sibling child of root
+      // when its value turns undefined, which would remove the dialog content.
+      runtime.insertNode(root, ghostNode);
     }
 
     if (typeof onReady === "function") {

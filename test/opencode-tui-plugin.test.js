@@ -155,8 +155,124 @@ function createFakeEditor() {
   };
 }
 
-function createFakeDialogRuntime() {
+// Host-accurate @opentui/solid runtime semantics used by the dialog/suggestion
+// tests. In the real host bundle:
+//   - createComponent(Show, props) returns Show's memo accessor (a function);
+//     zero-arg children are returned as a function value, not invoked.
+//   - insert(parent, dynamic) is a dynamic-child replacement for the parent's
+//     whole child list. When the accessor resolves to undefined/null, host `j()`
+//     clears every child of parent, including static insertNode siblings.
+//   - insert(parent, accessorReturningString) updates a text node in place.
+// Modeling these catches the live bug where hiding the ghost cleared the
+// dialog's static header/textarea siblings.
+function createHostAccurateRuntime(createNode) {
   const Show = Symbol("Show");
+  const childrenOf = (parent) => {
+    const value = parent.props.children;
+    if (value === undefined) return [];
+    return Array.isArray(value) ? value : [value];
+  };
+  const setChildren = (parent, list) => {
+    parent.props.children =
+      list.length === 0 ? undefined : list.length === 1 ? list[0] : list;
+  };
+  const materialize = (value) => {
+    if (value && typeof value === "object") return value;
+    return { type: "#text", props: { nodeValue: String(value) } };
+  };
+  const append = (parent, value) => {
+    if (Array.isArray(value)) {
+      for (const item of value) append(parent, item);
+      return;
+    }
+    if (value === null || value === undefined || value === false) return;
+    setChildren(parent, [...childrenOf(parent), materialize(value)]);
+  };
+  const remove = (parent, node) => {
+    setChildren(
+      parent,
+      childrenOf(parent).filter((item) => item !== node),
+    );
+  };
+  const clear = (parent) => setChildren(parent, []);
+  const showMemo = (props) => () => {
+    const when = props.when;
+    if (when) {
+      const children = props.children;
+      if (typeof children === "function" && children.length > 0) {
+        return children(() => {
+          if (!props.when) throw new Error("Show accessor read after falsy");
+          return props.when;
+        });
+      }
+      return children;
+    }
+    return props.fallback;
+  };
+  return {
+    Show,
+    createSignal(initial) {
+      return createTrackedSignal(initial);
+    },
+    createElement(type) {
+      return createNode(type);
+    },
+    setProp(node, name, value) {
+      node.props[name] = value;
+      return value;
+    },
+    createTextNode(value) {
+      return { type: "#text", props: { nodeValue: value } };
+    },
+    insertNode(parent, child) {
+      append(parent, child);
+    },
+    insert(parent, child) {
+      if (typeof child === "function") {
+        parent.props.reactiveChildren = child;
+        let previousValue;
+        let currentNodes = [];
+        createTrackedEffect(() => {
+          let value = child();
+          while (typeof value === "function") value = value();
+          if (value === previousValue) return;
+          const defined = value !== undefined && value !== null && value !== false;
+          if (!defined) {
+            // Host reconciler `j(parent, prev, undefined)` with no anchor clears
+            // every child of parent, not just the dynamic one.
+            if (
+              previousValue !== undefined &&
+              previousValue !== null &&
+              previousValue !== false
+            ) {
+              clear(parent);
+              currentNodes = [];
+            }
+            previousValue = value;
+            return;
+          }
+          for (const node of currentNodes) remove(parent, node);
+          currentNodes = [];
+          const node = materialize(value);
+          append(parent, node);
+          currentNodes.push(node);
+          previousValue = value;
+        });
+        return;
+      }
+      append(parent, child);
+    },
+    effect(fn) {
+      return createTrackedEffect(fn);
+    },
+    createComponent(component, props) {
+      if (component === Show) return showMemo(props);
+      return typeof component === "function" ? component(props) : null;
+    },
+  };
+}
+
+function createFakeDialogRuntime() {
   const createNode = (type) => {
     if (type === "textarea") {
       const node = {
@@ -187,56 +303,7 @@ function createFakeDialogRuntime() {
     }
     return { type, props: {} };
   };
-  return {
-    Show,
-    createSignal(initial) {
-      return createTrackedSignal(initial);
-    },
-    createElement(type) {
-      return createNode(type);
-    },
-    setProp(node, name, value) {
-      node.props[name] = value;
-      return value;
-    },
-    createTextNode(value) {
-      return { type: "#text", props: { nodeValue: value } };
-    },
-    insertNode(parent, child) {
-      if (parent.props.children === undefined) {
-        parent.props.children = child;
-      } else if (Array.isArray(parent.props.children)) {
-        parent.props.children.push(child);
-      } else {
-        parent.props.children = [parent.props.children, child];
-      }
-    },
-    insert(parent, child) {
-      if (typeof child === "function") {
-        parent.props.reactiveChildren = child;
-        const textNode = this.createTextNode(child() ?? "");
-        this.insertNode(parent, textNode);
-        createTrackedEffect(() => {
-          textNode.props.nodeValue = child() ?? "";
-        });
-        return;
-      }
-      if (child && typeof child === "object") {
-        this.insertNode(parent, child);
-        return;
-      }
-      this.insertNode(parent, this.createTextNode(child));
-    },
-    effect(fn) {
-      return createTrackedEffect(fn);
-    },
-    createComponent(component, props) {
-      if (component === Show) {
-        return { type: "show", props };
-      }
-      return typeof component === "function" ? component(props) : null;
-    },
-  };
+  return createHostAccurateRuntime(createNode);
 }
 
 // Evaluates `show` nodes in the fake render tree the way Solid's Show would
@@ -263,11 +330,16 @@ function materializeShows(node) {
 
 function flattenNode(node, out = []) {
   if (!node) return out;
-  out.push(node);
+  if (Array.isArray(node)) {
+    for (const item of node) flattenNode(item, out);
+    return out;
+  }
   if (node.type === "show") {
     if (node.child) flattenNode(node.child, out);
     return out;
   }
+  if (node.props?.visible === false) return out;
+  out.push(node);
   const children = node.props?.children;
   if (Array.isArray(children)) {
     for (const child of children) flattenNode(child, out);
@@ -283,58 +355,7 @@ function findNode(root, predicate) {
 }
 
 function createFakeSuggestionRuntime() {
-  const Show = Symbol("Show");
-  // Mirrors the real @opentui/solid runtime-module: createElement takes only a
-  // tag name (extra arguments are ignored), props come from setProp, and
-  // children are attached with insertNode / insert / createTextNode.
-  return {
-    Show,
-    createSignal(initial) {
-      return createTrackedSignal(initial);
-    },
-    createElement(type) {
-      return { type, props: {} };
-    },
-    setProp(node, name, value) {
-      node.props[name] = value;
-      return value;
-    },
-    createTextNode(value) {
-      return { type: "#text", props: { nodeValue: value } };
-    },
-    insertNode(parent, child) {
-      if (parent.props.children === undefined) {
-        parent.props.children = child;
-      } else if (Array.isArray(parent.props.children)) {
-        parent.props.children.push(child);
-      } else {
-        parent.props.children = [parent.props.children, child];
-      }
-    },
-    insert(parent, child) {
-      if (typeof child === "function") {
-        parent.props.reactiveChildren = child;
-        const textNode = this.createTextNode(child() ?? "");
-        this.insertNode(parent, textNode);
-        createTrackedEffect(() => {
-          textNode.props.nodeValue = child() ?? "";
-        });
-        return;
-      }
-      this.insertNode(parent, this.createTextNode(child));
-    },
-    effect(fn) {
-      return createTrackedEffect(fn);
-    },
-    createComponent(component, props) {
-      if (component === Show) {
-        const when = props.when;
-        if (!when) return null;
-        return props.children(strictShowAccessor(props));
-      }
-      return typeof component === "function" ? component(props) : null;
-    },
-  };
+  return createHostAccurateRuntime((type) => ({ type, props: {} }));
 }
 
 function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
@@ -613,7 +634,10 @@ function suggestionSlot(host) {
 
 function ghostNode(host) {
   const slot = suggestionSlot(host);
-  return slot ? slot.render({}) : null;
+  if (!slot) return null;
+  let node = slot.render({});
+  while (typeof node === "function") node = node();
+  return node && node.props?.visible !== false ? node : null;
 }
 
 function suggestionLayer(host) {
@@ -2068,9 +2092,10 @@ test("compose custom dialog accepts one word, and typing a space hides the ghost
     const remainderText = findNode(root, (node) => node.type === "text" && node.props.reactiveChildren?.() === "now");
     assert.ok(remainderText, "word accept must keep the remainder as ghost text");
 
-    // Pressing space changes the draft and hides the ghost. The ghost effect
-    // must not touch the Show accessor after `when` becomes falsy: the host
-    // plugin error boundary would clear the dialog.
+    // Pressing space changes the draft and hides the ghost. The host dynamic
+    // insert(parent, dynamic) clears every sibling child of parent when the
+    // dynamic value turns undefined, so the ghost must be a static box whose
+    // visible prop toggles; the dialog static children must stay mounted.
     textarea.plainText = "get it done  ";
     textarea.props.onContentChange?.();
     assert.equal(host.dialogState.clearCalls, 0);
@@ -2081,7 +2106,13 @@ test("compose custom dialog accepts one word, and typing a space hides the ghost
       "ghost box must be unmounted after typing",
     );
     assert.ok(host.dialogState.shown, "dialog content must stay mounted");
+    assert.equal(dialogControls(host).root, root);
     assert.equal(dialogControls(host).textarea, textarea);
+    assert.equal(
+      flattenNode(root).filter((node) => node.type === "textarea").length,
+      1,
+      "dialog static siblings must survive the ghost hiding under host dynamic-insert semantics",
+    );
 
     // Escape without a visible suggestion still cancels the dialog.
     const escape = dialogEscapeLayer(host);

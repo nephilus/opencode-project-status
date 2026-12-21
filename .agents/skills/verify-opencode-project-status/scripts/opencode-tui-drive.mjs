@@ -125,8 +125,118 @@ function createDriveTrackedLayer(factory) {
   return { get: () => record.value, dispose };
 }
 
-function createDriveDialogRuntime() {
+// Host-accurate @opentui/solid runtime semantics for dialog/suggestion tests.
+// In the real host bundle `createComponent(Show, props)` returns Show's memo
+// accessor function, and `insert(parent, dynamic)` replaces the parent's whole
+// child list: when the accessor resolves to undefined/null, host reconciler
+// `j()` clears every child of parent, including static insertNode siblings.
+// Modeling this catches the live dialog-disappears bug when the ghost hides.
+function createDriveHostAccurateRuntime(createNode) {
   const Show = Symbol("Show");
+  const childrenOf = (parent) => {
+    const value = parent.props.children;
+    if (value === undefined) return [];
+    return Array.isArray(value) ? value : [value];
+  };
+  const setChildren = (parent, list) => {
+    parent.props.children =
+      list.length === 0 ? undefined : list.length === 1 ? list[0] : list;
+  };
+  const materialize = (value) => {
+    if (value && typeof value === "object") return value;
+    return { type: "#text", props: { nodeValue: String(value) } };
+  };
+  const append = (parent, value) => {
+    if (Array.isArray(value)) {
+      for (const item of value) append(parent, item);
+      return;
+    }
+    if (value === null || value === undefined || value === false) return;
+    setChildren(parent, [...childrenOf(parent), materialize(value)]);
+  };
+  const remove = (parent, node) => {
+    setChildren(
+      parent,
+      childrenOf(parent).filter((item) => item !== node),
+    );
+  };
+  const clear = (parent) => setChildren(parent, []);
+  const showMemo = (props) => () => {
+    const when = props.when;
+    if (when) {
+      const children = props.children;
+      if (typeof children === "function" && children.length > 0) {
+        return children(() => {
+          if (!props.when) throw new Error("Show accessor read after falsy");
+          return props.when;
+        });
+      }
+      return children;
+    }
+    return props.fallback;
+  };
+  return {
+    Show,
+    createSignal(initial) {
+      return createDriveTrackedSignal(initial);
+    },
+    createElement(type) {
+      return createNode(type);
+    },
+    setProp(node, name, value) {
+      node.props[name] = value;
+      return value;
+    },
+    createTextNode(value) {
+      return { type: "#text", props: { nodeValue: value } };
+    },
+    insertNode(parent, child) {
+      append(parent, child);
+    },
+    insert(parent, child) {
+      if (typeof child === "function") {
+        parent.props.reactiveChildren = child;
+        let previousValue;
+        let currentNodes = [];
+        createDriveTrackedEffect(() => {
+          let value = child();
+          while (typeof value === "function") value = value();
+          if (value === previousValue) return;
+          const defined = value !== undefined && value !== null && value !== false;
+          if (!defined) {
+            if (
+              previousValue !== undefined &&
+              previousValue !== null &&
+              previousValue !== false
+            ) {
+              clear(parent);
+              currentNodes = [];
+            }
+            previousValue = value;
+            return;
+          }
+          for (const node of currentNodes) remove(parent, node);
+          currentNodes = [];
+          const node = materialize(value);
+          append(parent, node);
+          currentNodes.push(node);
+          previousValue = value;
+        });
+        return;
+      }
+      append(parent, child);
+    },
+    effect(fn) {
+      return createDriveTrackedEffect(fn);
+    },
+    createComponent(component, props) {
+      if (component === Show) return showMemo(props);
+      return typeof component === "function" ? component(props) : null;
+    },
+  };
+}
+
+function createDriveDialogRuntime() {
   const createNode = (type) => {
     if (type === "textarea") {
       return {
@@ -158,54 +268,7 @@ function createDriveDialogRuntime() {
     }
     return { type, props: {} };
   };
-  return {
-    Show,
-    createSignal(initial) {
-      return createDriveTrackedSignal(initial);
-    },
-    createElement(type) {
-      return createNode(type);
-    },
-    setProp(node, name, value) {
-      node.props[name] = value;
-      return value;
-    },
-    createTextNode(value) {
-      return { type: "#text", props: { nodeValue: value } };
-    },
-    insertNode(parent, child) {
-      if (parent.props.children === undefined) {
-        parent.props.children = child;
-      } else if (Array.isArray(parent.props.children)) {
-        parent.props.children.push(child);
-      } else {
-        parent.props.children = [parent.props.children, child];
-      }
-    },
-    insert(parent, child) {
-      if (typeof child === "function") {
-        parent.props.reactiveChildren = child;
-        const textNode = this.createTextNode(child() ?? "");
-        this.insertNode(parent, textNode);
-        createDriveTrackedEffect(() => {
-          textNode.props.nodeValue = child() ?? "";
-        });
-        return;
-      }
-      if (child && typeof child === "object") {
-        this.insertNode(parent, child);
-        return;
-      }
-      this.insertNode(parent, this.createTextNode(child));
-    },
-    effect(fn) {
-      return createDriveTrackedEffect(fn);
-    },
-    createComponent(component, props) {
-      if (component === Show) return { type: "show", props };
-      return typeof component === "function" ? component(props) : null;
-    },
-  };
+  return createDriveHostAccurateRuntime(createNode);
 }
 
 function materializeDialogShows(node) {
@@ -237,10 +300,15 @@ function materializeDialogShows(node) {
 
 function flattenDialogNodes(node, out = []) {
   if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) flattenDialogNodes(item, out);
+    return out;
+  }
   if (node.type === "show") {
     if (node.child) flattenDialogNodes(node.child, out);
     return out;
   }
+  if (node.props?.visible === false) return out;
   out.push(node);
   const children = node.props?.children;
   if (Array.isArray(children)) {
@@ -257,67 +325,7 @@ function findDialogNode(root, predicate) {
 }
 
 function createDriveSuggestionRuntime() {
-  const Show = Symbol("Show");
-  // Mirrors the real @opentui/solid runtime-module contract: createElement takes
-  // only a tag name (extra args ignored), props come from setProp, and children
-  // are attached with insertNode / insert / createTextNode.
-  return {
-    Show,
-    createSignal(initial) {
-      return createDriveTrackedSignal(initial);
-    },
-    createElement(type) {
-      return { type, props: {} };
-    },
-    setProp(node, name, value) {
-      node.props[name] = value;
-      return value;
-    },
-    createTextNode(value) {
-      return { type: "#text", props: { nodeValue: value } };
-    },
-    insertNode(parent, child) {
-      if (parent.props.children === undefined) {
-        parent.props.children = child;
-      } else if (Array.isArray(parent.props.children)) {
-        parent.props.children.push(child);
-      } else {
-        parent.props.children = [parent.props.children, child];
-      }
-    },
-    insert(parent, child) {
-      if (typeof child === "function") {
-        parent.props.reactiveChildren = child;
-        const textNode = this.createTextNode(child() ?? "");
-        this.insertNode(parent, textNode);
-        createDriveTrackedEffect(() => {
-          textNode.props.nodeValue = child() ?? "";
-        });
-        return;
-      }
-      if (child && typeof child === "object") {
-        this.insertNode(parent, child);
-        return;
-      }
-      this.insertNode(parent, this.createTextNode(child));
-    },
-    effect(fn) {
-      return createDriveTrackedEffect(fn);
-    },
-    createComponent(component, props) {
-      if (component === Show) {
-        const when = props.when;
-        if (!when) return null;
-        const accessor = () => {
-          const value = props.when;
-          if (!value) throw new Error("Show accessor read after falsy");
-          return value;
-        };
-        return props.children(accessor);
-      }
-      return typeof component === "function" ? component(props) : null;
-    },
-  };
+  return createDriveHostAccurateRuntime((type) => ({ type, props: {} }));
 }
 
 function realTheme() {
@@ -610,7 +618,10 @@ function suggestionSlot(host) {
 
 function ghostNode(host) {
   const slot = suggestionSlot(host);
-  return slot ? slot.render({}) : null;
+  if (!slot) return null;
+  let node = slot.render({});
+  while (typeof node === "function") node = node();
+  return node && node.props?.visible !== false ? node : null;
 }
 
 function suggestionLayer(host) {
@@ -1834,11 +1845,16 @@ try {
     "custom dialog ghost stayed mounted after Tab accept",
   );
   assert(
+    dialogControls(dialogHost).textarea === dialogTextarea,
+    "custom dialog textarea disappeared after Tab accept under host dynamic-insert semantics",
+  );
+  assert(
     suggestionLayer(dialogHost).enabled === false,
     "custom dialog suggestion layer stayed enabled after Tab accept",
   );
+  const dialogTextareaAfterTab = dialogControls(dialogHost).textarea === dialogTextarea;
   logLine(
-    `COMPOSE_DIALOG_TAB text=${JSON.stringify(dialogTextarea.plainText)} ghostHidden=true layerEnabled=${suggestionLayer(dialogHost).enabled}`,
+    `COMPOSE_DIALOG_TAB text=${JSON.stringify(dialogTextarea.plainText)} ghostHidden=true layerEnabled=${suggestionLayer(dialogHost).enabled} textareaMounted=${dialogTextareaAfterTab}`,
   );
 
   // Word accept with remainder.
@@ -1897,8 +1913,13 @@ try {
       undefined,
     "custom dialog ghost stayed mounted after escape dismiss",
   );
+  const dialogTextareaAfterEscape = dialogControls(dialogHost).textarea === dialogTextarea;
+  assert(
+    dialogTextareaAfterEscape,
+    "custom dialog textarea disappeared after escape dismiss under host dynamic-insert semantics",
+  );
   logLine(
-    `COMPOSE_DIALOG_ESC cleared=${dialogHost.dialogState.clearCalls} dialogOpen=${Boolean(dialogHost.dialogState.shown)} layerEnabled=${suggestionLayer(dialogHost).enabled}`,
+    `COMPOSE_DIALOG_ESC cleared=${dialogHost.dialogState.clearCalls} dialogOpen=${Boolean(dialogHost.dialogState.shown)} layerEnabled=${suggestionLayer(dialogHost).enabled} textareaMounted=${dialogTextareaAfterEscape}`,
   );
 
   // A fresh ghost, then typing a space must hide it without crashing/closing.
@@ -1931,8 +1952,14 @@ try {
     dialogControls(dialogHost).textarea === dialogTextarea,
     "typing space replaced the dialog textarea",
   );
+  const dialogTextareaAfterSpace = dialogControls(dialogHost).textarea === dialogTextarea;
+  assert(
+    dialogControls(dialogHost).root === dialogRoot &&
+      flattenDialogNodes(dialogRoot).filter((node) => node.type === "textarea").length === 1,
+    "typing space cleared the dialog static children under host dynamic-insert semantics",
+  );
   logLine(
-    `COMPOSE_DIALOG_SPACE cleared=${dialogHost.dialogState.clearCalls} dialogOpen=${Boolean(dialogHost.dialogState.shown)} layerEnabled=${suggestionLayer(dialogHost).enabled}`,
+    `COMPOSE_DIALOG_SPACE cleared=${dialogHost.dialogState.clearCalls} dialogOpen=${Boolean(dialogHost.dialogState.shown)} layerEnabled=${suggestionLayer(dialogHost).enabled} textareaMounted=${dialogTextareaAfterSpace}`,
   );
 
   // Enter (dialog.prompt.submit) sends the typed text through session.prompt.
@@ -1987,6 +2014,7 @@ try {
       text: "finish the beta port now",
       ghostHidden: true,
       layerEnabled: false,
+      textareaMounted: dialogTextareaAfterTab,
     },
     word: {
       text: "finish the beta port ",
@@ -1996,11 +2024,16 @@ try {
     escape: {
       cleared: 0,
       dialogOpen: true,
+      textareaMounted: dialogTextareaAfterEscape,
     },
     space: {
       cleared: 0,
       dialogOpen: true,
       layerEnabled: false,
+      textareaMounted: dialogTextareaAfterSpace,
+      staticChildrenMounted:
+        dialogRoot.props.children !== undefined &&
+        flattenDialogNodes(dialogRoot).filter((node) => node.type === "textarea").length === 1,
     },
     enter: {
       ok: dialogResult.ok,

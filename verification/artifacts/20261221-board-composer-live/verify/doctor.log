@@ -1,0 +1,42 @@
+run_id=20261221-board-composer-live
+root=<owner-home>/Work/opencode-project-status
+scratch=/tmp/verify-opencode-project-status-20261221-board-composer-live
+node=v26.13.1
+opencode=/usr/sbin/opencode
+capture_proof=<owner-home>/.agents/pstack/enforce/capture-proof
+PASS doctor.node Node >= 22 (v26.13.1)
+PASS doctor.capture-proof <owner-home>/.agents/pstack/enforce/capture-proof executable
+PASS doctor.file.package.json exists
+PASS doctor.file.src/board.js exists
+PASS doctor.file.src/board-actions.js exists
+PASS doctor.file.opencode/plugin.js exists
+PASS doctor.file.opencode/install.mjs exists
+PASS doctor.file.opencode/tui/plugin.js exists
+PASS doctor.file.opencode/tui/status.js exists
+PASS doctor.file.opencode/tui/compose.js exists
+PASS doctor.file.opencode/tui/compose-dialog.js exists
+PASS doctor.file.opencode/tui/suggest.js exists
+PASS doctor.file.opencode/tui/runtime.js exists
+PASS doctor.file.opencode/install-tui.mjs exists
+PASS doctor.file.examples/board.example.json exists
+PASS doctor.file.examples/chief-state-regression.example.json exists
+PASS doctor.file.README.md exists
+PASS doctor.file.LICENSE exists
+PASS doctor.file..pstack/evidence.yml exists
+PASS doctor.file.enforce/evidence-check.mjs exists
+PASS doctor.file..github/workflows/evidence.yml exists
+PASS doctor.file..github/pull_request_template.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/SKILL.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/features/README.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/features/opencode-board.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/features/opencode-project-status-tui.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/scripts/checks.mjs exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/scripts/opencode-drive.mjs exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs exists
+PASS doctor.evidence-check.exec executable
+PASS doctor.evidence.strict evidence.yml strict true
+PASS doctor.workflow workflow runs evidence-check.mjs
+PASS doctor.no.personal-path src/ and opencode/ contain no /home/ path
+PASS doctor.scratch-outside scratch outside repo: /tmp/verify-opencode-project-status-20261221-board-composer-live
+doctor failed=0
+PASS step:unit-tests exit=0
