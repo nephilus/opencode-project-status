@@ -277,8 +277,8 @@ Driver fixture mapping (same rows as the before capture):
 | --- | --- |
 | `npm test` | 60 tests passed, 0 failed |
 | `VERIFY_RUN_ID=20261221-board-categories bash .agents/skills/verify-opencode-project-status/scripts/verify.sh all` | exit 0; 131 assertions passed, 0 failed; scratch cleaned |
-| `node enforce/evidence-check.mjs commits --repo . --range origin/main..HEAD --strict` | evidence OK (verified after commit; see final gate run) |
-| `bash /home/donomarchym/.agents/skills/chief-dispatch/scripts/check-repo-ready.sh --ship .` | READY (verified after commit; see final gate run) |
+| `node enforce/evidence-check.mjs commits --repo . --range origin/main..HEAD --strict` | exit 0, `evidence OK` |
+| `bash /home/donomarchym/.agents/skills/chief-dispatch/scripts/check-repo-ready.sh --ship .` | exit 0, `READY: . (ship mode)` |
 
 ## Visual proof
 
