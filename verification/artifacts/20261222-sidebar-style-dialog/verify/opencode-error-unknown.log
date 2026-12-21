@@ -1,0 +1,3 @@
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+TOOL_ERROR: Unknown project_status action: bogus

@@ -24,10 +24,9 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   (`metadata.kind === "operations"`, or project names `Reminders` /
   `Chief runtime`) are omitted; all other rows (`pending`, `active`, `blocked`,
   custom ongoing statuses) remain in board order within their category.
-- `opencode-tui.render` — visually distinct header `Project status · N`
-  (displayed project row count, excluding hidden operations rows) in bold
-  accent with a width-matched `─` divider in the theme border color and one
-  blank line, then rows grouped under category headings in the fixed order
+- `opencode-tui.render` — header `Project status · N` (displayed project row
+  count, excluding hidden operations rows) in bold white `text.base`, one blank
+  line, then rows grouped under category headings in the fixed order
   `Apps` (`portstamp`, `portstamp-bootc`, `goalie`), `Homelab` (`dctlab`), and
   `Dev Tooling` (every other project). `CATEGORIES` and `categoryForRow(row)` in
   `status.js` are the single deterministic mapping: classification uses the
@@ -36,22 +35,24 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   sequentially `#1`, `#2`, ... in display order across the sorted categories
   (each category keeps board order inside it); each block retains its real
   board `id`, `subject`, and `status` for actions, and compose still selects
-  board rows by board id. Category headings are bold `text.base` and wrap at
-  narrow widths. Each row's first line is the shape-distinct tone glyph plus
-  `#<index> <project name>` in plain-weight `text.base` (`✗` error, `!` warning,
-  `✓` success, `●` active, `○` neutral), with no per-segment `<b>`/`<strong>`
-  anywhere inside item lines; bold is reserved for the panel title and category
-  headings. The detail text after the first colon wraps below as readable
-  `text.base` data lines (falling back to `text.muted` only when the base tokens
-  are absent; the live theme's muted grey was too faint) with a two-column
-  hanging indent (`  detail`); the first line carries only the glyph,
-  `#<index>`, and the project name. There is no blank line between rows; one
-  blank line separates category groups and one follows the header/divider (no
-  trailing spaces on any line); `statusLines` has no leading blank before the
-  first category, and the one blank between groups is kept at every width,
-  including below 20 columns, to preserve readability. Tones are deterministic
-  by priority error > warning > success > active > neutral. Subject whitespace
-  and embedded newlines/tabs collapse to single spaces.
+  board rows by board id. Category headings are bold white `text.base` and wrap
+  at narrow widths. Each row's first line is the shape-distinct tone glyph plus
+  `#<index> <project name>` in plain-weight white `text.base` (`✗` error, `!`
+  warning, `✓` success, `●` active, `○` neutral), with no per-segment
+  `<b>`/`<strong>` anywhere inside item lines; bold is reserved for the panel
+  title and category headings. The detail text after the first colon wraps
+  below as slightly greyed `text.muted` secondary lines (the default sidebar's
+  value color, matching white primary text and muted secondary values) with a
+  two-column hanging indent (`  detail`); the first line carries only the
+  glyph, `#<index>`, and the project name. There is no standalone `─` divider
+  line anywhere: the host sidebar already draws its own section separators.
+  There is no blank line between rows; one blank line separates category groups
+  and one follows the header (no trailing spaces on any line); `statusLines`
+  has no leading blank before the first category, and the one blank between
+  groups is kept at every width, including below 20 columns, to preserve
+  readability. Tones are deterministic by priority error > warning > success >
+  active > neutral. Subject whitespace and embedded newlines/tabs collapse to
+  single spaces.
 
   **Width and overflow policy.** `props.width` is the full sidebar width in
   columns when the host supplies it; the plugin's own box adds one column of
@@ -65,9 +66,8 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   the host cannot re-wrap our already-wrapped lines, and every model line in
   `buildPanelModel`/`statusLines` is guaranteed to be at most `contentWidth`
   columns, including the glyph+space prefix (name/detail bodies use
-  `maxWidth - 2`), wrapped headings, the truncating header, and the divider,
-  which is exactly `contentWidth` characters (`Math.max(1, usableWidth)`, never
-  longer) so it can never wrap. At width >= 36 all content wraps at word
+  `maxWidth - 2`), wrapped headings, and the truncating header; no divider line
+  is emitted. At width >= 36 all content wraps at word
   boundaries as before with no `…` truncation and no lost characters. Below 36,
   overflowing text becomes readable instead of double-wrapped: detail lines cap
   at 2 wrapped lines for width >= 24 and 1 line below 24; name lines keep short
@@ -80,10 +80,10 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   carries `truncated: true`, but the block keeps the full `subject`, `name`, and
   `detail` for compose/actions, so only display text is abbreviated. Width
   changes are read reactively and re-wrap. Missing, empty, and deleted-only boards render header count 0,
-  divider, and `No active rows.`; malformed JSON/schema/rows render header count
-  0, divider, `Project status unavailable` + `Board file is malformed.`;
-  invalid config renders `Project status unavailable` + `Board config is
-  invalid.` Messages and details wrap and never throw.
+  a blank line, and `No active rows.`; malformed JSON/schema/rows render header
+  count 0, a blank line, `Project status unavailable` + `Board file is
+  malformed.`; invalid config renders `Project status unavailable` + `Board
+  config is invalid.` Messages and details wrap and never throw.
 - `opencode-tui.refresh` — watches the resolved board directory with `fs.watch`
   for create/change/rename/delete with a non-resetting debounce and an unref'd
   250 ms poll fallback that discovers missing parent directories. The board
@@ -190,8 +190,15 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   `Enter` is untouched. `stop()` clears timers, aborts the request, hides the
   overlay, and disables the layer; slot/layer registration is reused across
   composes. The custom dialog registers a priority-1 modal layer targeting its
-  textarea for `dialog.prompt.submit` (host Enter binding) and a priority-1
-  escape-cancel layer, both disabled reactively when the dialog finishes.
+  textarea's own `onKeyDown` Enter handler (no modal submit keymap layer and
+  never the host's `dialog.prompt.submit` command id) and a priority-1
+  escape-cancel layer targeted at the compose textarea, both disabled reactively
+  when the dialog finishes. A host-driven dialog close (another dialog such as a
+  Moshi prompt being pushed on top, or a host clear while compose is open)
+  interrupts compose: it resolves without calling `dialog.clear()` (so the
+  interrupting host dialog stays open), never sends the partial draft, keeps
+  the typed text on the interrupted result, and toasts that the draft was not
+  sent.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
   explicit `--target-home` or `--config-dir`; `--target-home` resolves
   `$XDG_CONFIG_HOME/opencode` when set, else `<target-home>/.config/opencode`.
@@ -215,9 +222,9 @@ node opencode/install-tui.mjs install --target-home <temp-home>
 Start OpenCode; in a session, the `Project status` board appears automatically
 inside the default right sidebar (`sidebar.content`) for the active session and
 shows ongoing board rows grouped under `Apps`, `Homelab`, and `Dev Tooling`
-headings, each with a sequentially renumbered `#<index> <name>` plain-weight
-line and readable base-color wrapped detail lines below (no blank lines between
-rows). Press the host `<leader>b`
+white bold headings, each with a sequentially renumbered `#<index> <name>`
+white plain-weight line and slightly greyed muted wrapped detail lines below
+(no divider line and no blank lines between rows). Press the host `<leader>b`
 (`session.sidebar.toggle`) to hide the
 sidebar and press it again to bring the sidebar and board back. Press
 `<leader>d` (default leader `ctrl+x`) or run **Project status: Toggle project
@@ -287,7 +294,9 @@ then:
    `COMPOSE_DIALOG_SPACE`, `COMPOSE_DIALOG_ENTER`: dialog-tree ghost relative
    to root, Tab and word accept, Esc dismisses only the suggestion without
    closing, typing a space hides the ghost without closing/glitching, and
-   Enter submits `dialog.prompt.submit` through session.prompt), writing board
+   Enter submits only from the dialog textarea's own `onKeyDown`; a simulated
+   host `dialog.prompt.submit` dispatch and a pushed Moshi dialog interrupt
+   without sending or clearing the host dialog and keep the typed draft), writing board
    fixtures with the installed `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
@@ -301,9 +310,10 @@ compose command keymap metadata, host sidebar off/on restoring the board,
 route change, compose with the sidebar hidden, compose session.prompt
 dispatch/cancel/non-session/error/missing-prompt/fallback journeys, compose
 dialog suggestions model/ghost/Tab-accept journey, custom-dialog
-Tab/word/Esc/space/Enter journey, styled header/divider/category-heading/
-tone/name/detail JSX props and theme colors (no row `<b>`/`<strong>`, detail
-uses base foreground), filtered/ordered category groups with sequential
+Tab/word/Esc/space/Enter and Moshi-prompt hijack-guard journey, styled
+header/category-heading/tone/name/detail JSX props and theme colors (no
+divider line, no row `<b>`/`<strong>`, header/headings/name white base, detail
+muted), filtered/ordered category groups with sequential
 `#<index> <name>` first lines, hidden operations rows and count, no per-row
 blank spacer, width re-wrap without content loss, missing-theme fallback,
 empty/malformed, watcher/session refresh, board modes), and uninstall
@@ -329,6 +339,21 @@ cleanup/idempotence.
   `ui.slot` accepts arbitrary one-placement claims at `183877700`/`183878700`
   and has no plugin API to set sidebar visibility. Integrating as
   `sidebar.content` makes `<leader>b` hide and restore the board naturally.
+- **Compose dialog hijack fix.** The custom dialog used to register a
+  priority-1 modal layer with the host's own `dialog.prompt.submit` command id.
+  That id is shared with the host's prompt dialogs, so when a Moshi prompt
+  arrived (a host prompt dialog opening / host submit dispatch), the host's
+  submit path could run our command and finish our dialog early with the
+  partial draft. On top of that, the dialog's `onClose` callback treated every
+  host-driven close as a cancel and called `dialog.clear()`, which could also
+  clear the incoming Moshi dialog. Now the compose dialog registers no
+  `dialog.prompt.submit` command at all: Enter is handled only by the compose
+  textarea's `onKeyDown` handler (no shift/ctrl/meta) with
+  `preventDefault`/`stopPropagation`, the escape layer is scoped to the compose
+  textarea, and a host-driven close interrupts compose (`{ ok: false, reason:
+  "interrupted" }`, draft preserved on the result and in the textarea) without
+  sending or clearing the host dialog. The fake host and drive simulate a host
+  `dialog.prompt.submit` dispatch and a pushed Moshi dialog to lock this down.
 - The fake TUI host injects an optional reactive `width` into the
   `sidebar.content` render input to exercise re-wrap; the real host binary
   passes only `{sessionID}` to `sidebar.content`, not `width`, so the board

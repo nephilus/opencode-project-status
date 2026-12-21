@@ -614,6 +614,12 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     width,
     setWidth,
     theme,
+    pushHostDialog(children = "Moshi prompt") {
+      const previousOnClose = dialogState.onClose;
+      dialogState.onClose = null;
+      dialogState.shown = { type: "box", props: { children } };
+      if (previousOnClose) previousOnClose();
+    },
   };
 }
 
@@ -682,6 +688,18 @@ function dialogEscapeLayer(host) {
     if (command) return { layer, command };
   }
   return undefined;
+}
+
+function hostDispatchCommand(host, commandId, focusedEditor) {
+  for (let index = host.layers.length - 1; index >= 0; index -= 1) {
+    const layer = host.layers[index]();
+    if (!layer?.enabled || !Array.isArray(layer.commands)) continue;
+    const command = layer.commands.find((item) => item.id === commandId);
+    if (!command) continue;
+    if (typeof layer.target === "function" && layer.target() !== focusedEditor) continue;
+    return Boolean(command.run?.());
+  }
+  return false;
 }
 
 function sidebarInput(host, overrides = {}) {
@@ -775,20 +793,20 @@ function expectCleanSpacing(lines, label) {
     `${label} rendered panel line has trailing spaces`,
   );
   assert(
-    lines.length >= 4 &&
+    lines.length >= 3 &&
       lines[0].length > 0 &&
-      /^─+$/.test(lines[1]) &&
-      lines[2] === "" &&
+      lines[1] === "" &&
       lines.at(-1) !== "" &&
-      !lines.some((line, index) => line === "" && lines[index + 1] === ""),
-    `${label} panel header/divider/list spacing is not exactly one divider and one blank separator`,
+      !lines.some((line, index) => line === "" && lines[index + 1] === "") &&
+      !lines.some((line) => /^─+$/.test(line)),
+    `${label} panel header/list spacing is not one header, one blank separator, and no divider line`,
   );
 }
 
 const CATEGORY_HEADINGS = new Set(["Apps", "Homelab", "Dev Tooling", "Dev", "Tooling"]);
 
 function expectRowMarkers(lines, label) {
-  const body = lines.slice(3);
+  const body = lines.slice(2);
   assert(
     body.every(
       (line) =>
@@ -916,7 +934,6 @@ try {
   logLine("PANEL_RENDER_END");
   const expectedWide = [
     "Project status · 7",
-    "────────────────────────────────────────",
     "",
     "Apps",
     "✓ #1 Portstamp",
@@ -949,8 +966,12 @@ try {
     "hidden operations/deleted/archived rows leaked into the panel",
   );
   assert(
-    wideLines.slice(3).filter((line) => line === "").length === 2,
+    wideLines.slice(2).filter((line) => line === "").length === 2,
     "expected only category-group blank separators (no per-row blank spacer)",
+  );
+  assert(
+    !wideLines.some((line) => /^─+$/.test(line)),
+    "panel must not render a standalone divider line",
   );
   expectCleanSpacing(wideLines, "wide");
   expectRowMarkers(wideLines, "wide");
@@ -959,18 +980,23 @@ try {
 
   const textNodes = collectNodes(root).filter((node) => node.type === "text");
   const theme = host.theme;
-  assert(textNodes[0].props.fg === theme.hue.accent[200], "header accent theme token not applied");
+  assert(
+    textNodes[0].props.fg === theme.text.base,
+    "header base white theme token not applied",
+  );
   assert(
     textNodes[0].props.children?.type === "b" &&
       textNodes[0].props.children.props.children === "Project status · 7",
     "header title/count not rendered bold",
   );
-  assert(textNodes[1].props.fg === theme.border.base, "divider border theme token not applied");
   assert(
-    textNodes[1].props.children === "─".repeat(40),
-    "divider width does not match content width",
+    flattenText(textNodes[1].props.children) === "",
+    "blank line after header missing",
   );
-  assert(flattenText(textNodes[2].props.children) === "", "blank line after divider missing");
+  assert(
+    !textNodes.some((node) => /^─+$/.test(flattenText(node.props.children))),
+    "panel must not render a divider text node",
+  );
   const textNode = (text) => {
     const node = textNodes.find((item) => flattenText(item.props.children) === text);
     assert(node, `missing text node ${JSON.stringify(text)}`);
@@ -1008,8 +1034,8 @@ try {
   const detailLine = textNode("  idle; main 34c42bc; PR #16 merged;");
   assert(detailLine.props.children[0] === "  ", "detail line missing hanging indent");
   assert(
-    detailLine.props.children[1].props.style?.fg === theme.text.base,
-    "detail color not resolved from readable base theme token",
+    detailLine.props.children[1].props.style?.fg === theme.text.muted,
+    "detail color not resolved from muted secondary theme token",
   );
   assert(
     detailLine.props.children[1].props.children === "idle; main 34c42bc; PR #16 merged;",
@@ -1018,8 +1044,8 @@ try {
   const continuation = textNode("  verifier PASS; CI green");
   assert(continuation.props.children[0] === "  ", "continuation line missing hanging indent");
   assert(
-    continuation.props.children[1].props.style?.fg === theme.text.base,
-    "continuation detail not base text",
+    continuation.props.children[1].props.style?.fg === theme.text.muted,
+    "continuation detail not muted text",
   );
   const headingTitles = new Set(["Apps", "Homelab", "Dev Tooling"]);
   const allBold = collectNodes(root).filter(
@@ -1044,8 +1070,7 @@ try {
   logJson("PANEL_STYLE_JSON", {
     headerFg: textNodes[0].props.fg,
     headerBold: textNodes[0].props.children.type === "b",
-    dividerFg: textNodes[1].props.fg,
-    dividerWidth: textNodes[1].props.children.length,
+    noDivider: !wideLines.some((line) => /^─+$/.test(line)),
     glyphs: {
       success: "✓",
       warning: "!",
@@ -1067,10 +1092,10 @@ try {
     continuationIndent: 2,
   });
   logLine(
-    `STYLE_THEME header=${theme.hue.accent[200]} divider=${theme.border.base} name=${theme.text.base} detail=${theme.text.base} success=${theme.text.feedback.success.base} warning=${theme.text.feedback.warning.base} active=${theme.hue.cyan[200]} error=${theme.text.feedback.error.base} neutral=${theme.text.muted}`,
+    `STYLE_THEME header=${theme.text.base} name=${theme.text.base} detail=${theme.text.muted} success=${theme.text.feedback.success.base} warning=${theme.text.feedback.warning.base} active=${theme.hue.cyan[200]} error=${theme.text.feedback.error.base} neutral=${theme.text.muted}`,
   );
   logLine(
-    "STYLE_ROLES header=accent+bold divider=border text category=base+bold glyph=tone+plain name=base+plain detail=base continuation=2-space-indent",
+    "STYLE_ROLES header=base+bold category=base+bold glyph=tone+plain name=base+plain detail=muted continuation=2-space-indent",
   );
   logLine(`STYLE_BOLD_NODES total=${allBold.length} row=${rowBold.length}`);
 
@@ -1087,8 +1112,12 @@ try {
   expectCleanSpacing(narrowLines, "narrow");
   expectRowMarkers(narrowLines, "narrow");
   assert(narrowLines[0] === "Project s…", "narrow header did not truncate safely");
-  assert(narrowLines[1] === "─".repeat(10), "narrow divider width mismatch");
-  const narrowBody = narrowLines.slice(3);
+  assert(narrowLines[1] === "", "narrow header blank separator missing");
+  assert(
+    !narrowLines.some((line) => /^─+$/.test(line)),
+    "narrow panel must not render a divider line",
+  );
+  const narrowBody = narrowLines.slice(2);
   const narrowRowBlocks = [];
   for (const line of narrowBody) {
     if (/^[✓!✗●○] /.test(line)) narrowRowBlocks.push([line]);
@@ -1190,7 +1219,6 @@ try {
   logJson("MISSING_TEXT_JSON", missingText);
   const expectedMissing = [
     "Project status · 0",
-    "────────────────────────────────────────",
     "",
     "No active rows.",
   ];
@@ -1214,7 +1242,6 @@ try {
     JSON.stringify(malformedText) ===
       JSON.stringify([
         "Project status · 0",
-        "────────────────────────────────────────",
         "",
         "Project status unavailable",
         "Board file is malformed.",
@@ -1245,7 +1272,6 @@ try {
     JSON.stringify(refreshAfter) ===
       JSON.stringify([
         "Project status · 2",
-        "────────────────────────────────────────",
         "",
         "Dev Tooling",
         "● #1 refresh",
@@ -1283,7 +1309,6 @@ try {
     JSON.stringify(sessionAfter) ===
       JSON.stringify([
         "Project status · 1",
-        "────────────────────────────────────────",
         "",
         "Dev Tooling",
         "! #1 session",
@@ -1888,6 +1913,13 @@ try {
   dialogHost.renderer.currentFocusedEditor = dialogTextarea;
   await waitFor(() => dialogTextarea.focusCalls > 0);
   assert(dialogTextarea.focused === true, "dialog textarea was not focused after layout");
+  const dialogEscape = dialogEscapeLayer(dialogHost);
+  assert(
+    dialogEscape?.layer?.mode === "modal" &&
+      dialogEscape.layer.target?.() === dialogTextarea &&
+      dialogEscape.layer.enabled === true,
+    "compose escape layer must be modal and scoped to the dialog textarea",
+  );
   logLine(
     `COMPOSE_DIALOG_OPEN showCalls=${dialogHost.dialogState.showCalls} focused=true clearCalls=${dialogHost.dialogState.clearCalls}`,
   );
@@ -2076,18 +2108,33 @@ try {
     `COMPOSE_DIALOG_SPACE cleared=${dialogHost.dialogState.clearCalls} dialogOpen=${Boolean(dialogHost.dialogState.shown)} layerEnabled=${suggestionLayer(dialogHost).enabled} textareaMounted=${dialogTextareaAfterSpace}`,
   );
 
-  // Enter (dialog.prompt.submit) sends the typed text through session.prompt.
+  // Enter is handled only by the compose textarea's own onKeyDown handler.
+  // The plugin must not register the host dialog.prompt.submit command id.
+  assert(
+    dialogLayerCommand(dialogHost, "dialog.prompt.submit") === undefined,
+    "custom dialog must not register the host dialog.prompt.submit command id",
+  );
   dialogTextarea.plainText = "finish the beta port ";
   dialogTextarea.gotoLineEnd();
-  const dialogSubmit = dialogLayerCommand(dialogHost, "dialog.prompt.submit");
-  assert(dialogSubmit?.command, "custom dialog did not register dialog.prompt.submit");
-  assert(dialogSubmit.layer.mode === "modal", "custom dialog submit layer must be modal");
+  const enterEvent = {
+    name: "enter",
+    preventDefaultCalls: 0,
+    stopPropagationCalls: 0,
+    preventDefault() {
+      this.preventDefaultCalls += 1;
+    },
+    stopPropagation() {
+      this.stopPropagationCalls += 1;
+    },
+  };
   assert(
-    dialogSubmit.layer.target?.() === dialogTextarea,
-    "custom dialog submit layer must target the dialog textarea",
+    dialogTextarea.props.onKeyDown?.(enterEvent) === true,
+    "custom dialog textarea Enter handler did not submit",
   );
-  assert(dialogSubmit.layer.enabled === true, "custom dialog submit layer must be enabled");
-  assert(dialogSubmit.command.run() === true, "custom dialog submit command did not handle");
+  assert(
+    enterEvent.preventDefaultCalls === 1 && enterEvent.stopPropagationCalls === 1,
+    "custom dialog Enter handler did not prevent/stop propagation",
+  );
   const dialogResult = await dialogRun;
   assert(dialogResult.ok === true, "custom dialog compose did not send");
   const dialogPromptCall = dialogHost.sessionPromptCalls.at(-1);
@@ -2100,8 +2147,8 @@ try {
   );
   assert(dialogHost.dialogState.clearCalls === 1, "custom dialog clear count mismatch");
   assert(
-    dialogLayerCommand(dialogHost, "dialog.prompt.submit").layer.enabled === false,
-    "custom dialog submit layer stayed enabled after finish",
+    dialogLayerCommand(dialogHost, "dialog.prompt.submit") === undefined,
+    "custom dialog must not register dialog.prompt.submit after finish",
   );
   assert(
     dialogEscapeLayer(dialogHost).layer.enabled === false,
@@ -2160,6 +2207,72 @@ try {
       (call) => call.args,
     ),
   });
+
+  // Moshi prompt arrival / host dialog hijack regression: the host firing the
+  // shared dialog.prompt.submit id or pushing another dialog must never submit
+  // the partial compose draft or clear the interrupting dialog.
+  dialogHost.setSelectAnswers(["2"]);
+  const hijackRun = dialogComposeCommand.run();
+  await waitFor(
+    () => dialogHost.dialogState.showCalls === 2 && dialogHost.dialogState.shown,
+  );
+  const hijackControls = dialogControls(dialogHost);
+  const hijackTextarea = hijackControls.textarea;
+  dialogHost.renderer.currentFocusedEditor = hijackTextarea;
+  hijackTextarea.plainText = "finish the beta";
+  hijackTextarea.gotoLineEnd();
+  let hostSubmitRegistered = false;
+  for (const getLayer of dialogHost.layerFactories) {
+    const layer = getLayer();
+    for (const command of layer?.commands ?? []) {
+      if (command.id === "dialog.prompt.submit") hostSubmitRegistered = true;
+    }
+  }
+  assert(
+    hostSubmitRegistered === false,
+    "compose layers must never register the host dialog.prompt.submit command id",
+  );
+  const sentBeforeHijack = dialogHost.sessionPromptCalls.length;
+  assert(
+    hostDispatchCommand(dialogHost, "dialog.prompt.submit", hijackTextarea) === false,
+    "host dialog.prompt.submit must not reach a compose command",
+  );
+  assert(
+    dialogHost.sessionPromptCalls.length === sentBeforeHijack &&
+      dialogHost.dialogState.clearCalls === 1,
+    "host dialog.prompt.submit must not send or clear the compose dialog",
+  );
+  dialogHost.pushHostDialog("Moshi prompt");
+  const hijackResult = await hijackRun;
+  assert(
+    hijackResult.ok === false &&
+      hijackResult.reason === "interrupted" &&
+      hijackResult.draft === "finish the beta",
+    "pushed Moshi dialog must interrupt compose without sending the partial draft",
+  );
+  assert(
+    dialogHost.sessionPromptCalls.length === sentBeforeHijack,
+    "interrupted compose sent a partial prompt",
+  );
+  assert(
+    dialogHost.dialogState.clearCalls === 1,
+    "interrupted compose cleared the host Moshi dialog",
+  );
+  assert(
+    dialogHost.dialogState.shown?.props?.children === "Moshi prompt",
+    "host Moshi dialog was not left on top",
+  );
+  assert(
+    hijackTextarea.plainText === "finish the beta",
+    "typed draft text was lost on interrupt",
+  );
+  assert(
+    dialogEscapeLayer(dialogHost).layer.enabled === false,
+    "compose escape layer stayed enabled after interrupt",
+  );
+  logLine(
+    `COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=${hijackResult.reason} draft=${JSON.stringify(hijackResult.draft)} draft_kept=true clear_calls=${dialogHost.dialogState.clearCalls}`,
+  );
 
   logLine("DRIVE_OK");
 } catch (error) {

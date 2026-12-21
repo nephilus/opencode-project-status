@@ -17,7 +17,10 @@
  * hosts), callers fall back to `ui.dialog.prompt`.
  */
 
-export const COMPOSE_DIALOG_SUBMIT_COMMAND_ID = "dialog.prompt.submit";
+// Plugin-specific ids only: never reuse the host's `dialog.prompt.submit`
+// command id, which is shared with the host's own prompt dialogs (a Moshi
+// prompt arriving can trigger that command and would otherwise submit our
+// partial compose draft). Submit is handled by the textarea's own onKeyDown.
 export const COMPOSE_DIALOG_CANCEL_COMMAND_ID = "opencode-project-status.compose.cancel";
 
 export function canUseCustomComposeDialog(context, runtime) {
@@ -137,14 +140,17 @@ export function buildComposeDialogElement(runtime, options) {
   };
 }
 
-/**
- * Opens the custom compose prompt dialog and resolves with the submitted text,
- * or undefined when cancelled/dismissed.
- */
 function isDialogContext(context) {
   return typeof context?.ui?.dialog?.show === "function";
 }
 
+/**
+ * Opens the custom compose prompt dialog. Resolves with
+ * `{ status: "submitted", text }` on Enter in the dialog textarea,
+ * `{ status: "cancelled" }` on user Escape, or `{ status: "interrupted", text }`
+ * when the host closes/replaces the dialog externally (for example a Moshi
+ * prompt arriving); an interrupted dialog never sends its partial draft.
+ */
 export function openComposePromptDialog(context, runtime, options = {}) {
   const dialog = context?.ui?.dialog;
   return new Promise((resolve) => {
@@ -163,42 +169,54 @@ export function openComposePromptDialog(context, runtime, options = {}) {
       }
     };
 
-    const finish = (value) => {
-      if (settled) return;
+    const draftText = () =>
+      editor && typeof editor.plainText === "string" ? editor.plainText : "";
+
+    const finish = (result, { clear = true } = {}) => {
+      if (settled) return false;
       settled = true;
       // The plugin keymap bridge does not return a disposer, so the layer and
       // host keymap layer effect stay mounted for the context lifetime. Flip
-      // the reactive open signal so both dialog layers disable immediately.
+      // the reactive open signal so the dialog layers disable immediately.
       setOpen(false);
       disposeLayers();
-      try {
-        dialog.clear();
-      } catch {}
-      resolve(value);
+      if (clear) {
+        // Settled is already true, so the host onClose echo is ignored.
+        try {
+          dialog.clear();
+        } catch {}
+      }
+      resolve(result);
+      return true;
     };
 
     const submit = () => {
       if (settled) return false;
-      const text = editor && typeof editor.plainText === "string" ? editor.plainText : "";
-      // Enter must not cancel compose: only the explicit cancel path passes
-      // undefined, and the dialog stack onClose callback ignores submits.
-      finish(text);
-      return true;
+      return finish({ status: "submitted", text: draftText() });
     };
     const cancel = () => {
       if (settled) return false;
-      finish(undefined);
-      return true;
+      return finish({ status: "cancelled" });
+    };
+    // Host-driven close (another dialog pushed on top, host clear): never send
+    // the partial draft and never call dialog.clear() because the host may
+    // already be showing the interrupting dialog. Keep the typed text on the
+    // result so the caller can report it and tests can prove it survived.
+    const interrupt = () => {
+      if (settled) return false;
+      return finish({ status: "interrupted", text: draftText() }, { clear: false });
     };
 
     // Dialog-only layers: never register when the caller is not showing a real
     // dialog, otherwise a stray call would add persistent modal bindings.
-    // Submit is scoped to the textarea like the host prompt dialog (CD), and
-    // uses the host's `dialog.prompt.submit` command so Enter follows the host
-    // keybind configuration. Escape cancels the dialog only when the
-    // suggestion layer isn't consuming it to dismiss a visible suggestion.
+    // There is deliberately no submit command layer: the host's
+    // `dialog.prompt.submit` id is shared with the host's own prompt dialogs,
+    // and a Moshi prompt arriving could invoke it and submit a partial draft.
+    // Submit lives only on the textarea's own onKeyDown Enter handler. Escape
+    // is scoped to the compose textarea and enabled only while compose is
+    // focused, so another host dialog is never cancelled by our layer.
     if (typeof context?.keymap?.layer === "function" && isDialogContext(context)) {
-      const disposeSubmit = context.keymap.layer(() => {
+      const disposeEscape = context.keymap.layer(() => {
         const open = getOpen();
         const currentEditor = getEditor();
         return {
@@ -208,28 +226,15 @@ export function openComposePromptDialog(context, runtime, options = {}) {
           priority: 1,
           commands: [
             {
-              id: COMPOSE_DIALOG_SUBMIT_COMMAND_ID,
-              title: "Submit dialog prompt",
+              id: COMPOSE_DIALOG_CANCEL_COMMAND_ID,
+              bind: "escape",
+              title: "Back",
               group: "Dialog",
-              run: submit,
+              run: cancel,
             },
           ],
         };
       });
-      if (typeof disposeSubmit === "function") disposers.push(disposeSubmit);
-      const disposeEscape = context.keymap.layer(() => ({
-        mode: "modal",
-        enabled: Boolean(getOpen()),
-        priority: 1,
-        commands: [
-          {
-            bind: "escape",
-            title: "Back",
-            group: "Dialog",
-            run: cancel,
-          },
-        ],
-      }));
       if (typeof disposeEscape === "function") disposers.push(disposeEscape);
     }
 
@@ -238,7 +243,17 @@ export function openComposePromptDialog(context, runtime, options = {}) {
       placeholder: options.placeholder,
       theme: context?.theme,
       getGhostNode: options.getGhostNode,
-      onKeyDown: options.onKeyDown,
+      onKeyDown: (event) => {
+        const name = event?.name;
+        const isEnter = name === "enter" || name === "return";
+        if (isEnter && !event?.shift && !event?.ctrl && !event?.meta) {
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          submit();
+          return true;
+        }
+        return typeof options.onKeyDown === "function" ? options.onKeyDown(event) : undefined;
+      },
       onInput: options.onInput,
       onReady: (controls) => {
         editor = controls.textarea;
@@ -248,14 +263,18 @@ export function openComposePromptDialog(context, runtime, options = {}) {
     });
 
     try {
-      dialog.show(render, () => finish(undefined));
+      dialog.show(render, () => {
+        // Our own dialog.clear() runs after settled=true, so any onClose seen
+        // while unsettled came from the host (another dialog pushed/cleared).
+        interrupt();
+      });
     } catch (error) {
       setOpen(false);
       disposeLayers();
       try {
         dialog.clear();
       } catch {}
-      resolve(undefined);
+      resolve({ status: "cancelled" });
       return;
     }
 

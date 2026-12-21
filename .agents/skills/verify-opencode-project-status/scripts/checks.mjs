@@ -535,11 +535,8 @@ function checkOpencodeTui() {
     "installed TUI plugin claims sidebar.content and never opens a custom session.panel",
   );
   const panelText = driveJson("PANEL_TEXT_JSON");
-  const divider42 = "─".repeat(40);
-  const divider10 = "─".repeat(10);
   const expectedPanelText = [
     "Project status · 7",
-    divider42,
     "",
     "Apps",
     "✓ #1 Portstamp",
@@ -574,18 +571,18 @@ function checkOpencodeTui() {
     );
   const cleanSpacing = (lines) =>
     Array.isArray(lines) &&
-    lines.length >= 4 &&
+    lines.length >= 3 &&
     typeof lines[0] === "string" &&
     lines[0].length > 0 &&
-    /^─+$/.test(lines[1]) &&
-    lines[2] === "" &&
+    lines[1] === "" &&
     lines.at(-1) !== "" &&
-    !lines.some((line, index) => line === "" && lines[index + 1] === "");
+    !lines.some((line, index) => line === "" && lines[index + 1] === "") &&
+    !lines.some((line) => /^─+$/.test(line));
   const categoryHeadings = new Set(["Apps", "Homelab", "Dev Tooling", "Dev", "Tooling"]);
   const rowMarkersClean = (lines) =>
     Array.isArray(lines) &&
     lines
-      .slice(3)
+      .slice(2)
       .every(
         (line) =>
           line === "" ||
@@ -599,10 +596,10 @@ function checkOpencodeTui() {
       cleanLines(panelText) &&
       cleanSpacing(panelText) &&
       rowMarkersClean(panelText) &&
-      /^STYLE_THEME header=#82b4fb divider=#393f4a name=#e0e0e1 detail=#e0e0e1 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2$/m.test(
+      /^STYLE_THEME header=#e0e0e1 name=#e0e0e1 detail=#9398a2 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2$/m.test(
         driveLog,
       ),
-    "panel rendered styled header/count/divider, category headings, sequentially renumbered #index name lines with readable base detail, collapsed newlines, excluded deleted/archived operations rows, and used blank lines only after the divider and between category groups",
+    "panel rendered styled white header/count, no divider line, category headings, sequentially renumbered #index name lines with muted detail, collapsed newlines, excluded deleted/archived operations rows, and used blank lines only after the header and between category groups",
   );
   const panelHeadings =
     Array.isArray(panelText)
@@ -616,9 +613,9 @@ function checkOpencodeTui() {
         /Reminders|Chief runtime|verify-tui: deleted|verify-tui: archived/.test(line),
       ) &&
       Array.isArray(panelText) &&
-      panelText[3] === "Apps" &&
-      panelText[4] === "✓ #1 Portstamp" &&
-      panelText.slice(3).filter((line) => line === "").length === 2 &&
+      panelText[2] === "Apps" &&
+      panelText[3] === "✓ #1 Portstamp" &&
+      panelText.slice(2).filter((line) => line === "").length === 2 &&
       /^CATEGORY_ORDER=Apps,Homelab,Dev Tooling$/m.test(driveLog) &&
       /^OPERATIONS_HIDDEN=Reminders,Chief runtime$/m.test(driveLog),
     "categories rendered in Apps -> Homelab -> Dev Tooling order, operations rows hidden from display and header count, and no per-row blank spacer",
@@ -627,17 +624,16 @@ function checkOpencodeTui() {
   check(
     "opencode-tui.panel.style",
     style &&
-      style.headerFg === "#82b4fb" &&
+      style.headerFg === "#e0e0e1" &&
       style.headerBold === true &&
-      style.dividerFg === "#393f4a" &&
-      style.dividerWidth === 40 &&
+      style.noDivider === true &&
       style.categoryFg === "#e0e0e1" &&
       style.categoryBold === true &&
       style.firstRow?.glyphFg === "#aad482" &&
       style.firstRow?.glyphBold === false &&
       style.firstRow?.nameBold === false &&
       style.firstRow?.nameFg === "#e0e0e1" &&
-      style.firstRow?.detailFg === "#e0e0e1" &&
+      style.firstRow?.detailFg === "#9398a2" &&
       style.boldNodeCount === 4 &&
       style.rowBoldNodeCount === 0 &&
       style.continuationIndent === 2 &&
@@ -647,10 +643,10 @@ function checkOpencodeTui() {
       style.glyphs?.error === "✗" &&
       style.glyphs?.neutral === "○" &&
       /^STYLE_BOLD_NODES total=4 row=0$/m.test(driveLog) &&
-      /^STYLE_ROLES header=accent\+bold divider=border text category=base\+bold glyph=tone\+plain name=base\+plain detail=base continuation=2-space-indent$/m.test(
+      /^STYLE_ROLES header=base\+bold category=base\+bold glyph=tone\+plain name=base\+plain detail=muted continuation=2-space-indent$/m.test(
         driveLog,
       ),
-    "styled JSX tree used host theme tokens for accent header, border divider, bold base category headings, tone glyphs and base name/detail item lines with no per-segment row bold, and hanging indent",
+    "styled JSX tree used host theme tokens for white bold header and category headings, no divider, tone glyphs, white plain name lines, and slightly greyed muted detail with no per-segment row bold, and hanging indent",
   );
   check(
     "opencode-tui.panel.theme.fallback",
@@ -669,18 +665,17 @@ function checkOpencodeTui() {
       /^● #5 verify-tui$/m.test(driveLog) &&
       /^  active row with a longer subject that$/m.test(driveLog) &&
       /^  wraps cleanly across lines$/m.test(driveLog) &&
-      panelText[4] === "✓ #1 Portstamp" &&
-      panelText[5] === "  idle; main 34c42bc; PR #16 merged;" &&
-      panelText[6] === "  verifier PASS; CI green" &&
-      panelText[7] === "" &&
-      panelText[13] === "! #3 pstack-setup" &&
-      panelText[14] === "  awaits approval",
+      panelText[3] === "✓ #1 Portstamp" &&
+      panelText[4] === "  idle; main 34c42bc; PR #16 merged;" &&
+      panelText[5] === "  verifier PASS; CI green" &&
+      panelText[6] === "" &&
+      panelText[12] === "! #3 pstack-setup" &&
+      panelText[13] === "  awaits approval",
     "fake-host drive printed wrapped name/detail rows with hanging indent, tone glyphs, and blank lines only between category groups to the visual proof log",
   );
   const narrowText = driveJson("NARROW_TEXT_JSON");
   const expectedNarrowText = [
     "Project s…",
-    divider10,
     "",
     "Apps",
     "✓ #1",
@@ -711,7 +706,7 @@ function checkOpencodeTui() {
   ];
   const narrowRowBlocks = [];
   if (Array.isArray(narrowText)) {
-    for (const line of narrowText.slice(3)) {
+    for (const line of narrowText.slice(2)) {
       if (/^[✓!✗●○] /.test(line)) narrowRowBlocks.push([line]);
       else if (line.startsWith("  ") && narrowRowBlocks.length > 0) narrowRowBlocks.at(-1).push(line);
     }
@@ -722,12 +717,13 @@ function checkOpencodeTui() {
     Array.isArray(narrowText) &&
       JSON.stringify(narrowText) === JSON.stringify(expectedNarrowText) &&
       narrowText.every((line) => Array.from(line).length <= 10) &&
-      narrowText[1] === divider10 &&
+      narrowText[1] === "" &&
+      !narrowText.some((line) => /^─+$/.test(line)) &&
       cleanLines(narrowText) &&
       cleanSpacing(narrowText) &&
       rowMarkersClean(narrowText) &&
-      narrowText.slice(3).some((line) => line.endsWith("…")) &&
-      narrowText.slice(3).filter((line) => line === "").length === 2 &&
+      narrowText.slice(2).some((line) => line.endsWith("…")) &&
+      narrowText.slice(2).filter((line) => line === "").length === 2 &&
       narrowRowBlocks.length === 7 &&
       narrowRowBlocks.every(
         (block, index) =>
@@ -750,14 +746,12 @@ function checkOpencodeTui() {
     JSON.stringify(driveJson("MISSING_TEXT_JSON")) ===
       JSON.stringify([
         "Project status · 0",
-        divider42,
         "",
         "No active rows.",
       ]) &&
       JSON.stringify(driveJson("MALFORMED_TEXT_JSON")) ===
         JSON.stringify([
           "Project status · 0",
-          divider42,
           "",
           "Project status unavailable",
           "Board file is malformed.",
@@ -765,14 +759,13 @@ function checkOpencodeTui() {
       cleanSpacing(driveJson("MISSING_TEXT_JSON")) &&
       cleanSpacing(driveJson("MALFORMED_TEXT_JSON")) &&
       cleanLines(driveJson("MALFORMED_TEXT_JSON")),
-    "missing board showed safe empty view and malformed board showed safe unavailable view with header/count/divider spacing and no trailing spaces",
+    "missing board showed safe empty view and malformed board showed safe unavailable view with header/blank spacing and no divider or trailing spaces",
   );
   check(
     "opencode-tui.panel.refresh",
     JSON.stringify(driveJson("REFRESH_BEFORE_JSON")) ===
       JSON.stringify([
         "Project status · 1",
-        divider42,
         "",
         "Dev Tooling",
         "! #1 refresh",
@@ -781,7 +774,6 @@ function checkOpencodeTui() {
       JSON.stringify(driveJson("REFRESH_AFTER_JSON")) ===
         JSON.stringify([
           "Project status · 2",
-          divider42,
           "",
           "Dev Tooling",
           "● #1 refresh",
@@ -792,7 +784,6 @@ function checkOpencodeTui() {
       JSON.stringify(driveJson("SESSION_REFRESH_BEFORE_JSON")) ===
         JSON.stringify([
           "Project status · 1",
-          divider42,
           "",
           "Dev Tooling",
           "! #1 session",
@@ -801,7 +792,6 @@ function checkOpencodeTui() {
       JSON.stringify(driveJson("SESSION_REFRESH_AFTER_JSON")) ===
         JSON.stringify([
           "Project status · 1",
-          divider42,
           "",
           "Dev Tooling",
           "! #1 session",
@@ -1063,8 +1053,11 @@ function checkOpencodeTui() {
       ) &&
       /^COMPOSE_DIALOG_ENTER ok=true delivery=queue sentTail="finish the beta port" generateCalls=0$/m.test(
         driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=interrupted draft="finish the beta" draft_kept=true clear_calls=1$/m.test(
+        driveLog,
       ),
-    "custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, and sent via session.prompt on Enter",
+    "custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, submitted only from the textarea Enter handler, ignored host dialog.prompt.submit, and interrupted without sending or clearing the host Moshi dialog on external close",
   );
   check(
     "opencode-tui.board.modes",
@@ -1134,9 +1127,9 @@ function checkVisual() {
   );
   const renderMaxima = [
     ...sidebarRender.matchAll(
-      /max_line_length=(\d+) max_allowed=(\d+) truncated_blocks=(\d+) divider_length=(\d+)/g,
+      /max_line_length=(\d+) max_allowed=(\d+) truncated_blocks=(\d+) divider=none style=header:base\+bold,headings:base\+bold,names:base,detail:muted/g,
     ),
-  ].map((match) => [Number(match[1]), Number(match[2]), Number(match[3]), Number(match[4])]);
+  ].map((match) => [Number(match[1]), Number(match[2]), Number(match[3])]);
   const reflowExtra = [...sidebarRender.matchAll(/^before_reflow_extra_lines=(\d+)$/gm)].map(
     (match) => Number(match[1]),
   );
@@ -1148,14 +1141,18 @@ function checkVisual() {
       /=== width 34 \(usableWidth=32\) AFTER current model ===/.test(sidebarRender) &&
       renderMaxima.length === 2 &&
       renderMaxima.every(
-        ([length, allowed, truncated, divider]) =>
-          length <= allowed && truncated > 0 && divider === allowed,
+        ([length, allowed, truncated]) => length <= allowed && truncated > 0,
       ) &&
       renderMaxima[0][1] === 26 &&
       renderMaxima[1][1] === 32 &&
       reflowExtra.length === 2 &&
-      reflowExtra.every((count) => count > 0),
-    "sidebar board render covers live widths 28 (usable 26) and 34 (usable 32), shows legacy host re-wrap extra lines before, and clean truncated lines with exact divider after",
+      reflowExtra.every((count) => count > 0) &&
+      /=== compose dialog hijack guard \(fake TUI host\) ===/.test(sidebarRender) &&
+      (/COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=interrupted draft="finish the beta" draft_kept=true clear_calls=1/.test(
+        sidebarRender,
+      ) ||
+        /compose_dialog_hijack=not-in-this-run/.test(sidebarRender)),
+    "sidebar board render covers live widths 28 (usable 26) and 34 (usable 32), shows legacy host re-wrap extra lines before and divider-free white-heading/muted-detail truncated lines after, plus the compose dialog hijack guard when driven",
   );
   check("visual.index", existsSync(indexPath) && /capture command/i.test(readText(indexPath)) && readText(indexPath).includes("sidebar-board.png"), "visual-proof/index.md documents both captures");
 }
