@@ -177,8 +177,15 @@ Behavior:
   the host lacks dialog show/clear or the runtime primitives). The custom
   dialog's render tree is built with the host `@opentui/solid` primitives
   (`createElement`/`setProp`/`insertNode`/`insert`/`effect`), its single-line
-  textarea is focused after layout, and `Enter` submits via the host
-  `dialog.prompt.submit` modal command. On submit it sends
+  textarea is focused after layout, and `Enter` submits only through the
+  textarea's own `onKeyDown` handler (no global or modal submit command, and
+  specifically never the host's `dialog.prompt.submit` id, which a Moshi prompt
+  arriving can trigger). Escape is handled by a modal layer scoped to the
+  compose textarea so another host dialog is never cancelled by it. If the host
+  closes or replaces the dialog externally (for example a Moshi prompt pushed
+  on top), compose interrupts with `{ ok: false, reason: "interrupted" }`
+  without sending the partial draft and without calling `dialog.clear()` on the
+  interrupting dialog; the typed text stays intact and on the result. On submit it sends
   `${subject}\nStatus: ${status}\n${description}\n\n${input}` as a real user
   turn through `client.session.prompt({ sessionID, text, delivery: "queue" })`
   (the session prompt endpoint, not the one-shot `session.generate`
@@ -217,9 +224,9 @@ Behavior:
   resolves to undefined, which made the dialog vanish on the first key that
   hid the ghost. Aborted/stale replies, short or whitespace drafts, a missing
   session model, and generation errors stay silent and never block compose.
-- **Rendering** — header `Project status · N` in bold accent (N is the number
-  of displayed rows) and a width-matched `─` divider in the border color, one
-  blank line, then rows grouped under bold base-text category headings in the
+- **Rendering** — header `Project status · N` in bold white `text.base` (N is
+  the number of displayed rows), one blank line, then rows grouped under bold
+  white `text.base` category headings in the
   order `Apps` (`portstamp`, `portstamp-bootc`, `goalie`), `Homelab` (`dctlab`),
   and `Dev Tooling` (every other project, including `hc-tidy`, `chief-ops`,
   `agent-sandbox`, `bootstrap-agentic-dev`, `pstack-setup`,
@@ -228,20 +235,21 @@ Behavior:
   `-`/`_`/space normalization. Rows are renumbered sequentially `#1`, `#2`, ...
   in display order after category sorting (the board id remains on the block
   and compose still selects by board id). Each row's first line is the tone
-  glyph plus `#<index> <project name>` in base text with no per-segment bold
-  (`✗` error, `!` warning, `✓` success, `●` active, `○` neutral); bold is used
-  only for the panel header and category headings. Detail text wraps below as
-  readable base-text data lines (falling back to muted only when base is
-  absent) with a two-column hanging indent. There is no blank line between
-  rows; one blank line separates category groups. Rows with status
+  glyph plus `#<index> <project name>` in white base text with no per-segment
+  bold (`✗` error, `!` warning, `✓` success, `●` active, `○` neutral); bold is
+  used only for the panel header and category headings. Detail text wraps below
+  as slightly greyed muted secondary lines like the default sidebar's value
+  color, with a two-column hanging indent. There is no standalone `─` divider
+  line (the host sidebar already draws its own section separators) and no blank
+  line between rows; one blank line separates the header and category groups.
+  Rows with status
   `deleted`/`archived` (or metadata flags) and operations rows (`metadata.kind
   === "operations"`, `Reminders`, `Chief runtime`) are omitted from display and
   count. Every emitted line fits within the sidebar usable width
   (`contentWidth(width) = max(4, floor(width) - 2)`, subtracting the plugin
   box's one-column left/right padding once; fallback width 28 for the narrow
   live pane, 26 usable columns). Emitted `text` nodes use `wrapMode: "none"` so
-  the host cannot re-wrap them, and the divider is exactly the usable width
-  (`Math.max(1, usableWidth)`, never longer). At width >= 36 all content wraps
+  the host cannot re-wrap them. At width >= 36 all content wraps
   at word boundaries as before; below 36 overflow becomes readable with
   ellipsis instead of double-wrapping: detail caps at 2 wrapped lines for width
   >= 24 and 1 line narrower, long names cap at 2 wrapped lines, short `#N name`

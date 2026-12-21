@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // Renders the sidebar board model at live narrow pane widths (28 -> 26 usable,
 // 34 -> 32 usable) from a synthetic fixture, showing the legacy fixed-width
-// output re-wrapped by the host (before) against the current truncating model
-// output (after). Used by verify.sh to capture visual proof without touching
-// live board state or private data.
+// output with its old divider re-wrapped by the host (before) against the
+// current divider-free truncating model with white header/headings/names and
+// muted detail (after). Also prints the fake-host compose dialog hijack guard
+// result when the opencode-tui drive log for this run exists. Used by verify.sh
+// to capture visual proof without touching live board state or private data.
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -43,12 +46,18 @@ const snapshot = {
   ],
 };
 
-// Legacy installed plugin ignored the host pane width and emitted the fixed
-// 42-column model (40-column divider). The host then re-wrapped every text
-// node at the real usable width, producing stray continuation lines.
+// Legacy installed plugin ignored the host pane width, emitted the fixed
+// 42-column model with a 40-column divider, and used accent/base colors. The
+// host then re-wrapped every text node at the real usable width, producing
+// stray continuation lines.
 function legacyModelLines() {
   const model = buildPanelModel(snapshot, LEGACY_PANEL_WIDTH);
-  return [model.header, model.divider, "", ...statusLines(snapshot, LEGACY_PANEL_WIDTH)];
+  return [
+    model.header,
+    "─".repeat(LEGACY_PANEL_WIDTH - 2),
+    "",
+    ...statusLines(snapshot, LEGACY_PANEL_WIDTH),
+  ];
 }
 
 function hostRewrap(lines, usableWidth) {
@@ -68,11 +77,12 @@ function hostRewrap(lines, usableWidth) {
 }
 
 const lines = [
-  "opencode-project-status sidebar board overflow proof (synthetic fixture)",
+  "opencode-project-status sidebar board style/overflow proof (synthetic fixture)",
   "source: opencode/tui/status.js buildPanelModel + statusLines",
   "live pane widths: 28 (usable 26) and 34 (usable 32); board ids in fixture: 1,9,6,3,7,10,11,12",
-  "BEFORE = legacy fixed-width 42-column model re-wrapped by the host text nodes (double wrap, stray lines, split divider)",
-  "AFTER = current model hard-wrapped to the host usable width with clause-boundary ellipsis on abbreviated detail/name lines",
+  "BEFORE = legacy fixed-width 42-column model with old divider re-wrapped by the host text nodes (double wrap, stray lines, split divider)",
+  "AFTER = current model: no divider line, hard-wrapped to usable width, clause-boundary ellipsis on capped detail/name lines",
+  "style AFTER = header white(base)+bold, headings white(base)+bold, glyph=tone, name white(base)+plain, detail slightly greyed(muted)",
   "",
 ];
 
@@ -88,22 +98,24 @@ for (const width of [28, 34]) {
 
   const model = buildPanelModel(snapshot, width);
   const body = statusLines(snapshot, width);
-  const rendered = [model.header, model.divider, "", ...body];
+  const rendered = [model.header, "", ...body];
   const longest = Math.max(...rendered.map((line) => Array.from(line).length));
   if (longest > maxWidth) {
     throw new Error(`rendered line ${longest} exceeds contentWidth(${width})=${maxWidth}`);
   }
+  if ("divider" in model) {
+    throw new Error("model still exposes a divider field");
+  }
+  if (rendered.some((line) => /^─+$/.test(line))) {
+    throw new Error("current model rendered a standalone divider line");
+  }
   const truncatedBlocks = model.groups
     .flatMap((group) => group.blocks)
     .filter((block) => block.truncated).length;
-  const dividerLength = Array.from(model.divider).length;
-  if (dividerLength !== maxWidth) {
-    throw new Error(`divider length ${dividerLength} != usableWidth ${maxWidth}`);
-  }
   lines.push(`=== width ${width} (usableWidth=${maxWidth}) AFTER current model ===`);
   lines.push(...rendered);
   lines.push(
-    `max_line_length=${longest} max_allowed=${maxWidth} truncated_blocks=${truncatedBlocks} divider_length=${dividerLength}`,
+    `max_line_length=${longest} max_allowed=${maxWidth} truncated_blocks=${truncatedBlocks} divider=none style=header:base+bold,headings:base+bold,names:base,detail:muted`,
   );
   lines.push(
     `blocks=${model.groups
@@ -117,5 +129,35 @@ for (const width of [28, 34]) {
   );
   lines.push("");
 }
+
+// Compose dialog hijack guard: show the fake-host drive's measured result when
+// this run has already driven opencode-tui.
+const runId = process.env.VERIFY_RUN_ID || "verify-opencode-project-status";
+const driveLogPath = join(
+  root,
+  "verification",
+  "artifacts",
+  runId,
+  "verify",
+  "opencode-tui-drive.log",
+);
+lines.push("=== compose dialog hijack guard (fake TUI host) ===");
+if (existsSync(driveLogPath)) {
+  const driveLog = readFileSync(driveLogPath, "utf8");
+  const hijackLines = driveLog
+    .split("\n")
+    .filter((line) => /^COMPOSE_DIALOG_(HIJACK|ENTER) /.test(line));
+  if (hijackLines.length > 0) {
+    lines.push(...hijackLines);
+  } else {
+    lines.push("compose_dialog_hijack=not-in-this-run");
+  }
+} else {
+  lines.push("compose_dialog_hijack=not-in-this-run");
+}
+lines.push(
+  "after fix: no dialog.prompt.submit command layer; Enter only from compose textarea onKeyDown; host Moshi dialog onClose interrupts without sending partial draft or clearing the host dialog",
+);
+lines.push("");
 
 process.stdout.write(`${lines.join("\n")}\n`);

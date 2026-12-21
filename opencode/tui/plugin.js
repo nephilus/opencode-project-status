@@ -159,13 +159,8 @@ export function createTuiPlugin(options = {}) {
             const lines = [
               jsx("text", {
                 wrapMode: "none",
-                ...fgProps(palette.header),
+                ...fgProps(palette.name),
                 children: jsx("b", { children: model.header }),
-              }),
-              jsx("text", {
-                wrapMode: "none",
-                ...fgProps(palette.divider),
-                children: model.divider,
               }),
             ];
             if (model.groups.length > 0 || model.messages.length > 0) {

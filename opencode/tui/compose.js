@@ -222,6 +222,8 @@ export async function composeFromProjectStatus(context, options = {}) {
 
   const dialog = context.ui?.dialog;
   let input;
+  let dialogStatus;
+  let interruptedDraft;
   let promptError = null;
   // The custom dialog paints the suggestion ghost inside the dialog's own tree;
   // the stock dialog prompt can only show an app-slot overlay, which the dialog
@@ -244,7 +246,7 @@ export async function composeFromProjectStatus(context, options = {}) {
   if (custom) {
     suggestions.start();
     try {
-      input = await openComposePromptDialog(context, custom, {
+      const dialogResult = await openComposePromptDialog(context, custom, {
         title: compactSubject(row.subject),
         placeholder: COMPOSE_PLACEHOLDER,
         getGhostNode: () => createDialogGhostNode(context),
@@ -273,6 +275,9 @@ export async function composeFromProjectStatus(context, options = {}) {
           setDialogGhostOrigin(context, () => ({ x: root.x, y: root.y }));
         },
       });
+      dialogStatus = dialogResult?.status;
+      if (dialogStatus === "submitted") input = dialogResult.text;
+      else if (dialogStatus === "interrupted") interruptedDraft = dialogResult.text ?? "";
     } catch (error) {
       promptError = error;
     } finally {
@@ -298,6 +303,14 @@ export async function composeFromProjectStatus(context, options = {}) {
   if (promptError) {
     showToast(context, "error", promptError?.message ?? String(promptError), "Compose failed");
     return { ok: false, reason: "prompt-error" };
+  }
+  if (dialogStatus === "interrupted") {
+    showToast(
+      context,
+      "warning",
+      "Compose interrupted; draft was not sent.",
+    );
+    return { ok: false, reason: "interrupted", draft: interruptedDraft ?? "" };
   }
   if (input === undefined || input === null) {
     showToast(context, "info", "Compose cancelled.");

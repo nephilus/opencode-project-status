@@ -115,9 +115,6 @@ const TEST_THEME = {
   border: { base: "#393f4a" },
 };
 
-const DIVIDER_40 = "─".repeat(40);
-const DIVIDER_10 = "─".repeat(10);
-
 function tempEnv() {
   const tmp = mkdtempSync(join(tmpdir(), "omp-project-status-tui-plugin-"));
   const env = {
@@ -586,6 +583,26 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
       renderer.currentFocusedEditor = undefined;
       reject(error);
     },
+    pushHostDialog(children = "Moshi prompt") {
+      // Another dialog (for example a Moshi prompt) arriving: the host shows
+      // its dialog on top and closes/replaces the previous dialog, invoking
+      // our dialog's onClose callback.
+      const previousOnClose = dialogState.onClose;
+      dialogState.onClose = null;
+      dialogState.shown = { type: "box", props: { children } };
+      if (previousOnClose) previousOnClose();
+    },
+    dispatchCommand(id, focusedEditor = renderer.currentFocusedEditor) {
+      for (let index = layers.length - 1; index >= 0; index -= 1) {
+        const layer = layers[index]();
+        if (!layer?.enabled || !Array.isArray(layer.commands)) continue;
+        const command = layer.commands.find((item) => item.id === id);
+        if (!command) continue;
+        if (typeof layer.target === "function" && layer.target() !== focusedEditor) continue;
+        return { handled: Boolean(command.run?.()), layer, command };
+      }
+      return { handled: false };
+    },
   };
 }
 
@@ -778,7 +795,7 @@ test("TUI plugin registers sidebar.content/app slots and keymap toggle, auto-sho
     };
     const autoShown = collectText(renderSidebar(host, sidebarInput));
     assert.equal(autoShown[0], "Project status · 1");
-    assert.equal(autoShown[1], "─".repeat(contentWidth(DEFAULT_PANEL_WIDTH)));
+    assert.equal(autoShown[1], "");
     assert.equal(contentWidth(DEFAULT_PANEL_WIDTH), 26);
     assert.ok(autoShown.includes("Dev Tooling"));
     assert.ok(autoShown.includes("! #1 alpha"));
@@ -846,7 +863,6 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
     const wide = collectText(root);
     assert.deepEqual(wide, [
       "Project status · 3",
-      DIVIDER_40,
       "",
       "Dev Tooling",
       "! #1 alpha",
@@ -859,8 +875,8 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
     assert.ok(wide.every((line) => !line.includes("\n") && !line.includes("\t")));
     assert.ok(wide.every((line) => line === line.trimEnd()));
     assert.equal(wide[0], "Project status · 3");
-    assert.equal(wide[1], DIVIDER_40);
-    assert.equal(wide[2], "");
+    assert.equal(wide[1], "");
+    assert.ok(!wide.some((line) => /^─+$/.test(line)));
     assert.notEqual(wide.at(-1), "");
     assert.ok(!wide.some((line, index) => line === "" && wide[index + 1] === ""));
     assert.ok(!wide.some((line) => /Reminders|deleted|archived/.test(line)));
@@ -870,7 +886,6 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
     const narrow = collectText(root);
     assert.deepEqual(narrow, [
       "Project s…",
-      DIVIDER_10,
       "",
       "Dev",
       "Tooling",
@@ -884,7 +899,7 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
     ]);
     assert.ok(narrow.every((line) => Array.from(line).length <= contentWidth(12)));
     assert.ok(narrow.every((line) => line === line.trimEnd()));
-    const narrowBody = narrow.slice(3);
+    const narrowBody = narrow.slice(2);
     const rowStarts = narrowBody
       .map((line, index) => ({ line, index }))
       .filter(({ line }) => /^[✓!✗●○] /.test(line));
@@ -928,7 +943,6 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
     });
     assert.deepEqual(collectText(missingRoot), [
       "Project status · 0",
-      DIVIDER_40,
       "",
       "No active rows.",
     ]);
@@ -941,7 +955,6 @@ test("TUI panel renders visible rows in ordered categories with no per-row blank
     });
     assert.deepEqual(collectText(malformedRoot), [
       "Project status · 0",
-      DIVIDER_40,
       "",
       "Project status unavailable",
       "Board file is malformed.",
@@ -979,7 +992,6 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
     const wide = collectText(root);
     assert.deepEqual(wide, [
       "Project status · 3",
-      DIVIDER_40,
       "",
       "Apps",
       "✓ #1 Portstamp",
@@ -996,8 +1008,7 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
     assert.ok(wide.every((line) => Array.from(line).length <= contentWidth(42)));
     assert.ok(wide.every((line) => line === line.trimEnd()));
     assert.equal(wide[0], "Project status · 3");
-    assert.equal(wide[1], DIVIDER_40);
-    assert.equal(wide[2], "");
+    assert.equal(wide[1], "");
     assert.equal(wide.at(-1), "  CDEFGHIJKLMNOPQRSTUVWXYZ tail");
 
     const subjectContent = (subject, id) =>
@@ -1010,11 +1021,11 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
       assert.ok(lines.every((line) => line === line.trimEnd()));
       assert.ok(lines.every((line) => !line.includes("\n") && !line.includes("\t")));
       assert.equal(lines[0].length > 0, true);
-      assert.equal(lines[1], "─".repeat(maxWidth));
-      assert.equal(lines[2], "");
+      assert.equal(lines[1], "");
+      assert.ok(!lines.some((line) => /^─+$/.test(line)));
       assert.notEqual(lines.at(-1), "");
       assert.ok(!lines.some((line, index) => line === "" && lines[index + 1] === ""));
-      const body = lines.slice(3);
+      const body = lines.slice(2);
       const rowBlocks = [];
       for (const line of body) {
         if (/^[✓!✗●○] /.test(line)) rowBlocks.push([line]);
@@ -1022,13 +1033,13 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
       }
       assert.equal(rowBlocks.length, 3, `expected three project rows at width ${width}`);
       if (width >= 36) {
-        assert.ok(!lines.slice(3).some((line) => line.endsWith("…")));
+        assert.ok(!lines.slice(2).some((line) => line.endsWith("…")));
         assert.deepEqual(
           rowBlocks.map((block) => stripRowPrefix(block).replace(/\s+/g, "")),
           subjects.map((subject, index) => subjectContent(subject, index + 1)),
         );
       } else {
-        assert.ok(lines.slice(3).some((line) => line.endsWith("…")));
+        assert.ok(lines.slice(2).some((line) => line.endsWith("…")));
         assert.ok(
           rowBlocks.every((block) => block.length >= 2 && block.at(-1).endsWith("…")),
           `expected truncated rows with ellipsis at width ${width}`,
@@ -1046,7 +1057,7 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
 
     host.setWidth(12);
     const narrow = collectText(root);
-    const narrowBody = narrow.slice(3);
+    const narrowBody = narrow.slice(2);
     const narrowRowStarts = narrowBody
       .map((line, index) => ({ line, index }))
       .filter(({ line }) => /^[✓!✗●○] /.test(line));
@@ -1063,17 +1074,17 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
     // Live sidebar pane width (28 -> 26 usable) renders clean truncated rows.
     host.setWidth(28);
     const live = collectText(root);
-    assert.equal(live[1], "─".repeat(contentWidth(28)));
+    assert.equal(live[1], "");
+    assert.ok(!live.some((line) => /^─+$/.test(line)));
     assert.ok(live.every((line) => Array.from(line).length <= contentWidth(28)));
     assert.ok(live.includes("✓ #1 Portstamp"));
-    assert.ok(live.slice(3).some((line) => line.endsWith("…")));
+    assert.ok(live.slice(2).some((line) => line.endsWith("…")));
     assert.ok(live.every((line) => !line.includes("\n") && !line.includes("\t")));
 
     host.setWidth(80);
     const extraWide = collectText(root);
     assert.deepEqual(extraWide, [
       "Project status · 3",
-      "─".repeat(78),
       "",
       "Apps",
       "✓ #1 Portstamp",
@@ -1110,7 +1121,6 @@ test("TUI panel refreshes on board file changes and on session route/session cha
     });
     assert.deepEqual(collectText(watchedRoot), [
       "Project status · 1",
-      DIVIDER_40,
       "",
       "Dev Tooling",
       "! #1 reactive",
@@ -1125,7 +1135,6 @@ test("TUI panel refreshes on board file changes and on session route/session cha
     await waitFor(() => collectText(watchedRoot).includes("● #1 reactive"));
     assert.deepEqual(collectText(watchedRoot), [
       "Project status · 2",
-      DIVIDER_40,
       "",
       "Dev Tooling",
       "● #1 reactive",
@@ -1150,7 +1159,6 @@ test("TUI panel refreshes on board file changes and on session route/session cha
     });
     assert.deepEqual(collectText(sessionRoot), [
       "Project status · 1",
-      DIVIDER_40,
       "",
       "Dev Tooling",
       "! #1 session",
@@ -1163,7 +1171,6 @@ test("TUI panel refreshes on board file changes and on session route/session cha
     setSessionID("ses-two");
     assert.deepEqual(collectText(sessionRoot), [
       "Project status · 1",
-      DIVIDER_40,
       "",
       "Dev Tooling",
       "! #1 session",
@@ -1174,7 +1181,7 @@ test("TUI panel refreshes on board file changes and on session route/session cha
   }
 });
 
-test("TUI panel renders real JSX tree styling from host theme tokens for header, categories, glyphs, names, details, and divider", async () => {
+test("TUI panel renders real JSX tree styling from host theme tokens for header, categories, glyphs, names, and muted details", async () => {
   const { tmp, env } = tempEnv();
   try {
     seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
@@ -1212,17 +1219,14 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
         "emitted sidebar text lines must disable host re-wrapping",
       );
     }
-    assert.equal(texts[0].props.fg, TEST_THEME.hue.accent[200]);
+    assert.equal(texts[0].props.fg, TEST_THEME.text.base);
     assert.equal(texts[0].props.children.type, "b");
     assert.equal(texts[0].props.children.props.children, "Project status · 7");
-    assert.equal(texts[1].props.fg, TEST_THEME.border.base);
-    assert.equal(texts[1].props.children, DIVIDER_40);
-    assert.deepEqual(collectText(texts[2]), [""]);
+    assert.deepEqual(collectText(texts[1]), [""]);
 
     const lines = collectText(root);
     assert.deepEqual(lines, [
       "Project status · 7",
-      DIVIDER_40,
       "",
       "Apps",
       "✓ #1 Portstamp",
@@ -1247,7 +1251,8 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
     ]);
     assert.ok(!lines.some((line) => /Reminders|Chief runtime/.test(line)));
 
-    const appsHeading = texts[3];
+    assert.ok(!lines.some((line) => /^─+$/.test(line)), "panel must not render a divider line");
+    const appsHeading = texts.find((node) => collectText(node).join("") === "Apps");
     assert.equal(appsHeading.props.fg, TEST_THEME.text.base);
     assert.equal(appsHeading.props.children.type, "b");
     assert.equal(appsHeading.props.children.props.children, "Apps");
@@ -1296,11 +1301,11 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
 
     const detail = lineNode("  idle; main 34c42bc; PR #16 merged;");
     assert.equal(detail.props.children[0], "  ");
-    assert.equal(detail.props.children[1].props.style.fg, TEST_THEME.text.base);
+    assert.equal(detail.props.children[1].props.style.fg, TEST_THEME.text.muted);
     assert.equal(detail.props.children[1].props.children, "idle; main 34c42bc; PR #16 merged;");
     const continuation = lineNode("  verifier PASS; CI green");
     assert.equal(continuation.props.children[0], "  ");
-    assert.equal(continuation.props.children[1].props.style.fg, TEST_THEME.text.base);
+    assert.equal(continuation.props.children[1].props.style.fg, TEST_THEME.text.muted);
     assert.equal(continuation.props.children[1].props.children, "verifier PASS; CI green");
 
     const glyphFg = (text) => {
@@ -1335,7 +1340,6 @@ test("TUI panel falls back to readable unstyled host defaults when theme tokens 
       const lines = collectText(root);
       assert.deepEqual(lines, [
         "Project status · 2",
-        DIVIDER_40,
         "",
         "Apps",
         "✓ #1 Portstamp",
@@ -2181,18 +2185,97 @@ test("compose custom dialog renders the suggestion ghost relative to the dialog 
     assert.equal(accept.handled, true);
     assert.equal(textarea.plainText, "get it done");
 
-    // Enter (dialog.prompt.submit) submits the dialog text and sends the prompt.
-    const submit = dialogLayerCommand(host, "dialog.prompt.submit");
-    assert.ok(submit && submit.command, "dialog.prompt.submit command must be registered");
-    assert.equal(submit.layer.mode, "modal");
-    assert.equal(Boolean(submit.layer.enabled), true);
-    submit.command.run();
+    // No host-reserved submit command layer; Enter is handled by the textarea's
+    // own onKeyDown handler and sends the prompt.
+    assert.equal(
+      dialogLayerCommand(host, "dialog.prompt.submit"),
+      undefined,
+      "custom dialog must not register the host dialog.prompt.submit command id",
+    );
+    // Shift+Enter is not a submit.
+    assert.notEqual(
+      textarea.props.onKeyDown({ name: "enter", shift: true }),
+      true,
+    );
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.showCalls, 1);
+    const enterEvent = {
+      name: "enter",
+      preventDefaultCalls: 0,
+      stopPropagationCalls: 0,
+      preventDefault() {
+        this.preventDefaultCalls += 1;
+      },
+      stopPropagation() {
+        this.stopPropagationCalls += 1;
+      },
+    };
+    assert.equal(textarea.props.onKeyDown(enterEvent), true);
+    assert.equal(enterEvent.preventDefaultCalls, 1);
+    assert.equal(enterEvent.stopPropagationCalls, 1);
     const result = await run;
     assert.equal(result.ok, true);
     assert.equal(host.sessionPromptCalls.length, 1);
     assert.match(host.sessionPromptCalls[0].text, /\n\nget it done$/);
     assert.equal(host.sessionPromptCalls[0].delivery, "queue");
     assert.equal(host.dialogState.clearCalls, 1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose custom dialog cannot be hijacked by host dialog.prompt.submit or a pushed Moshi dialog", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+    textarea.plainText = "half typed";
+    textarea.gotoLineEnd();
+
+    // The plugin registers no host dialog.prompt.submit command (in any layer),
+    // so a host prompt/Moshi dialog firing that id cannot finish compose.
+    for (const getLayer of host.layers) {
+      const layer = getLayer();
+      for (const command of layer?.commands ?? []) {
+        assert.notEqual(
+          command.id,
+          "dialog.prompt.submit",
+          "compose must not register the host dialog.prompt.submit command id",
+        );
+      }
+    }
+    const hostSubmit = host.dispatchCommand("dialog.prompt.submit", textarea);
+    assert.equal(hostSubmit.handled, false);
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.showCalls, 1);
+    assert.equal(host.dialogState.clearCalls, 0);
+
+    // A Moshi prompt arriving pushes another host dialog and invokes our
+    // dialog's onClose. That must interrupt without sending the partial draft,
+    // without calling dialog.clear() (which would wipe the Moshi dialog), and
+    // without losing the typed text.
+    host.pushHostDialog("Moshi permission prompt");
+    const result = await run;
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "interrupted");
+    assert.equal(result.draft, "half typed");
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 0);
+    assert.deepEqual(
+      host.dialogState.shown,
+      { type: "box", props: { children: "Moshi permission prompt" } },
+    );
+    assert.equal(textarea.plainText, "half typed");
+    assert.match(host.toasts.at(-1).message, /interrupted/i);
+    assert.equal(dialogEscapeLayer(host).layer.enabled, false);
+    assert.equal(dialogLayerCommand(host, "dialog.prompt.submit"), undefined);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -2223,7 +2306,12 @@ test("compose custom dialog escape cancels without sending and dismisses only th
     // Once no suggestion is visible, escape cancels the dialog.
     const escape = dialogEscapeLayer(host);
     assert.ok(escape && escape.command, "an escape layer must be registered for the dialog");
+    assert.equal(escape.layer.mode, "modal");
+    assert.equal(escape.layer.target?.(), textarea);
     assert.equal(Boolean(escape.layer.enabled), true);
+    // Escape is scoped to the compose textarea, so another focused host dialog
+    // cannot be cancelled by this layer.
+    assert.notEqual(escape.layer.target?.(), createFakeEditor());
     escape.command.run();
     const result = await run;
     assert.equal(result.ok, false);
@@ -2231,8 +2319,8 @@ test("compose custom dialog escape cancels without sending and dismisses only th
     assert.equal(host.sessionPromptCalls.length, 0);
     assert.equal(host.dialogState.clearCalls, 1);
     // The plugin keymap bridge has no layer disposer, so the reactive open
-    // signal must disable both dialog layers once the dialog is finished.
-    assert.equal(dialogLayerCommand(host, "dialog.prompt.submit").layer.enabled, false);
+    // signal must disable the remaining dialog escape layer once finished.
+    assert.equal(dialogLayerCommand(host, "dialog.prompt.submit"), undefined);
     assert.equal(dialogEscapeLayer(host).layer.enabled, false);
   } finally {
     rmSync(tmp, { recursive: true, force: true });

@@ -193,10 +193,12 @@ function pickThemeColor(roots, paths) {
 
 /**
  * Resolves the OpenCode TUI semantic theme shape exposed as `context.theme`
- * (`text.base`, `text.muted`, `text.feedback.*.base`, `border.base`,
- * `hue.*` scales) into the panel's role colors. Missing or partial themes
- * yield undefined roles so the host default foreground stays readable; no
- * hardcoded colors are used.
+ * (`text.base`, `text.muted`, `text.feedback.*.base`, `hue.*` scales) into the
+ * panel's role colors. The panel uses one font: primary text (header, category
+ * headings, and row name lines) is `text.base`, while secondary detail text is
+ * the slightly greyed `text.muted` like the default sidebar's value column.
+ * Missing or partial themes yield undefined roles so the host default
+ * foreground stays readable; no hardcoded colors are used.
  */
 export function resolveThemePalette(theme) {
   const roots = [];
@@ -209,32 +211,12 @@ export function resolveThemePalette(theme) {
   addRoot(readThemePath(theme, "tokens"));
   addRoot(readThemePath(theme, "colors"));
   addRoot(readThemePath(theme, "theme"));
-  const header = pickThemeColor(roots, [
-    "hue.accent.200",
-    "hue.accent.400",
-    "hue.interactive.200",
-    "text.action.primary.focused",
-    "text.accent",
-    "accent",
-    "primary",
-  ]);
   const name = pickThemeColor(roots, ["text.base", "base", "foreground"]);
-  // Detail text uses the readable base foreground before falling back to muted.
-  // The muted grey alone is too faint against the live OpenCode theme.
   const detail = pickThemeColor(roots, [
-    "text.base",
-    "base",
-    "foreground",
     "text.muted",
     "muted",
-  ]);
-  const divider = pickThemeColor(roots, [
-    "border.base",
-    "border",
     "text.faint",
     "faint",
-    "text.muted",
-    "muted",
   ]);
   const tones = {
     error: pickThemeColor(roots, ["text.feedback.error.base", "feedback.error.base", "error"]),
@@ -251,7 +233,7 @@ export function resolveThemePalette(theme) {
     ]),
     neutral: pickThemeColor(roots, ["text.muted", "muted", "text.faint", "faint"]),
   };
-  return { header, divider, name, detail, tones };
+  return { name, detail, tones };
 }
 
 function normalizeColumns(width) {
@@ -536,7 +518,7 @@ export function sameSnapshot(left, right) {
 }
 
 /**
- * Structured panel model: styled header/divider plus categories in fixed
+ * Structured panel model: styled header plus categories in fixed
  * order (Apps, Homelab, Dev Tooling). Each group carries wrapped heading
  * lines and project blocks whose lines carry semantic segment roles
  * (glyph/name/detail). Rows are renumbered sequentially in display order; the
@@ -588,7 +570,6 @@ export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
     });
   }
   const header = truncateLine(`${PANEL_TITLE} · ${count}`, maxWidth);
-  const divider = "─".repeat(Math.max(1, maxWidth));
   const messages = [];
   if (count === 0) {
     if (safeSnapshot?.kind === "rows") {
@@ -618,11 +599,11 @@ export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
       );
     }
   }
-  return { width: maxWidth, header, divider, count, groups, messages };
+  return { width: maxWidth, header, count, groups, messages };
 }
 
 /**
- * Plain body lines for a snapshot (no header/divider): category headings and
+ * Plain body lines for a snapshot (no header): category headings and
  * project blocks with no per-row blank spacer, and one blank line only
  * between category groups.
  */

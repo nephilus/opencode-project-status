@@ -106,7 +106,6 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
     );
     const panel = buildPanelModel(snapshot, 42);
     assert.equal(panel.header, "Project status · 3");
-    assert.equal(panel.divider, "─".repeat(40));
     assert.equal(panel.count, 3);
     assert.deepEqual(
       panel.groups.map((group) => group.title),
@@ -485,7 +484,7 @@ test("project subject parsing keeps every word and styles the name before the fi
   assert.equal(parseProjectSubject("").displayText, "(untitled)");
 });
 
-test("panel model groups rows into ordered categories with sequential #index names and readable base detail lines", () => {
+test("panel model groups rows into ordered categories with sequential #index names and muted detail lines", () => {
   const snapshot = {
     kind: "rows",
     rows: [
@@ -502,7 +501,6 @@ test("panel model groups rows into ordered categories with sequential #index nam
   };
   const model = buildPanelModel(snapshot, 42);
   assert.equal(model.header, "Project status · 3");
-  assert.equal(model.divider, "─".repeat(40));
   assert.equal(model.count, 3);
   assert.deepEqual(
     model.groups.map((group) => group.title),
@@ -612,10 +610,8 @@ test("theme palette resolves OpenCode semantic tokens and safely falls back when
     border: { base: "#393f4a" },
   };
   assert.deepEqual(resolveThemePalette(theme), {
-    header: "#82b4fb",
-    divider: "#393f4a",
     name: "#e0e0e1",
-    detail: "#e0e0e1",
+    detail: "#9398a2",
     tones: {
       error: "#e8828b",
       warning: "#f5a742",
@@ -626,8 +622,6 @@ test("theme palette resolves OpenCode semantic tokens and safely falls back when
   });
   const missing = resolveThemePalette(undefined);
   assert.deepEqual(missing, {
-    header: undefined,
-    divider: undefined,
     name: undefined,
     detail: undefined,
     tones: {
@@ -647,11 +641,14 @@ test("theme palette resolves OpenCode semantic tokens and safely falls back when
   assert.equal(partial.tones.success, "#123456");
   assert.equal(partial.name, undefined);
   assert.equal(partial.detail, undefined);
-  assert.equal(partial.header, undefined);
-  // Detail falls back to muted only when the readable base tokens are absent.
+  // Detail uses the slightly greyed muted token like the default sidebar.
   assert.equal(
     resolveThemePalette({ text: { muted: "#9398a2" }, border: { base: "#393f4a" } })
       .detail,
+    "#9398a2",
+  );
+  assert.equal(
+    resolveThemePalette({ text: { base: "#e0e0e1", muted: "#9398a2" } }).detail,
     "#9398a2",
   );
 });
@@ -702,7 +699,6 @@ test("width policy caps detail/name lines with ellipsis below 36 and preserves a
 
   const live = buildPanelModel(snapshot, 28);
   assert.equal(live.width, 26);
-  assert.equal(live.divider, "─".repeat(26));
   const portstamp = live.groups[0].blocks[0];
   assert.equal(
     portstamp.subject,
@@ -809,7 +805,7 @@ test("short names never truncate and long names wrap at most two lines then elli
   );
 });
 
-test("pathological width matrix keeps every line within usable width and divider exact", () => {
+test("pathological width matrix keeps every line within usable width with no divider", () => {
   const longToken = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
   const longPath =
     "verification/artifacts/20261222-sidebar-format/visual-proof/sidebar-board-render.png";
@@ -838,10 +834,10 @@ test("pathological width matrix keeps every line within usable width and divider
     const maxWidth = contentWidth(width);
     const model = buildPanelModel(snapshot, width);
     const body = statusLines(snapshot, width);
-    const lines = [model.header, model.divider, "", ...body];
+    const lines = [model.header, "", ...body];
     assert.equal(model.width, maxWidth);
-    assert.equal(model.divider, "─".repeat(Math.max(1, maxWidth)));
-    assert.equal(model.divider.length, maxWidth);
+    assert.equal("divider" in model, false);
+    assert.ok(lines.every((line) => !/^─+$/.test(line)));
     assert.ok(
       lines.every((line) => Array.from(line).length <= maxWidth),
       `line exceeded contentWidth(${width})=${maxWidth}`,
