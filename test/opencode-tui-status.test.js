@@ -4,12 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  CATEGORIES,
+  DEFAULT_CATEGORY,
   MIN_CONTENT_WIDTH,
   TONE_GLYPHS,
   buildPanelModel,
+  categoryForRow,
   compactSubject,
   contentWidth,
   deriveTone,
+  isOperationsRow,
   parseProjectSubject,
   readStatusSnapshot,
   resolveThemePalette,
@@ -63,7 +67,7 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
     writeBoard(env.OMP_PROJECT_STATUS_BOARD, {
       version: 1,
       updatedAt: "2026-12-21T00:00:00.000Z",
-      nextId: 8,
+      nextId: 11,
       rows: [
         { id: 1, subject: "alpha: pending", status: "pending" },
         { id: 2, subject: "beta: archived", status: "archived" },
@@ -72,6 +76,9 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
         { id: 5, subject: "epsilon: meta archived", status: "blocked", metadata: { archived: true } },
         { id: 6, subject: "zeta: in progress", status: "in_progress" },
         { id: 7, subject: "eta: meta deleted", status: "pending", metadata: { deleted: true } },
+        { id: 8, subject: "Reminders: active", status: "active" },
+        { id: 9, subject: "custom: hidden ops", status: "active", metadata: { kind: "operations" } },
+        { id: 10, subject: "Chief runtime: merged+live", status: "active" },
       ],
     });
 
@@ -86,11 +93,13 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
     assert.deepEqual(
       statusLines(snapshot, 80),
       [
-        "! alpha: pending",
-        "",
-        "● gamma: active with newline",
-        "",
-        "● zeta: in progress",
+        "Dev Tooling",
+        "! #1 alpha",
+        "  pending",
+        "● #3 gamma",
+        "  active with newline",
+        "● #6 zeta",
+        "  in progress",
       ],
     );
     const panel = buildPanelModel(snapshot, 42);
@@ -98,38 +107,49 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
     assert.equal(panel.divider, "─".repeat(40));
     assert.equal(panel.count, 3);
     assert.deepEqual(
-      panel.blocks.map((block) => [block.tone, block.glyph, block.name, block.detail]),
+      panel.groups.map((group) => group.title),
+      ["Dev Tooling"],
+    );
+    const blocks = panel.groups[0].blocks;
+    assert.deepEqual(
+      blocks.map((block) => [block.tone, block.glyph, block.name, block.detail]),
       [
         ["warning", "!", "alpha", "pending"],
         ["active", "●", "gamma", "active with newline"],
         ["active", "●", "zeta", "in progress"],
       ],
     );
+    assert.equal(blocks[0].lines[0].text, "! #1 alpha");
+    assert.equal(blocks[0].lines[1].text, "  pending");
     assert.deepEqual(
       visibleRows([
         { id: 9, subject: "x", status: "pending" },
         { id: 10, subject: "y", status: "Deleted" },
         { id: 11, subject: "z", status: "ARCHIVED" },
+        { id: 12, subject: "Reminders: active", status: "active" },
+        { id: 13, subject: "custom: hidden", status: "active", metadata: { kind: "operations" } },
       ]).map((row) => row.id),
       [9],
     );
 
     const narrow = statusLines(snapshot, 12);
     assert.deepEqual(narrow, [
-      "! alpha:",
+      "Dev",
+      "Tooling",
+      "! #1 alpha",
       "  pending",
-      "",
-      "● gamma:",
+      "● #3 gamma",
       "  active",
       "  with",
       "  newline",
-      "",
-      "● zeta: in",
+      "● #6 zeta",
+      "  in",
       "  progress",
     ]);
+    const narrowHeadings = new Set(["Dev", "Tooling"]);
     assert.ok(
       narrow
-        .filter((line) => line && line.trim().length > 0)
+        .filter((line) => line && !narrowHeadings.has(line))
         .every((line) => line.startsWith("! ") || line.startsWith("● ") || line.startsWith("  ")),
     );
     assert.ok(narrow.every((line) => Array.from(line).length <= contentWidth(12)));
@@ -298,18 +318,17 @@ test("narrow widths use a sane minimum and do not loop or lose content", () => {
   const narrow = statusLines(snapshot, 3);
   assert.ok(narrow.every((line) => Array.from(line).length <= MIN_CONTENT_WIDTH));
   assert.ok(narrow.every((line) => line === line.trimEnd()));
-  const blocks = narrow.join("\n").split("\n\n");
-  assert.equal(blocks.length, 2);
-  const contentOf = (block) =>
-    block
-      .split("\n")
+  const firstRow = narrow.findIndex((line) => line.startsWith("! "));
+  const secondRow = narrow.findIndex((line) => line.startsWith("● "));
+  assert.ok(firstRow > 0 && secondRow > firstRow);
+  const contentOf = (lines) =>
+    lines
       .map((line) => line.slice(2))
       .join("")
       .replace(/\s+/g, "");
-  assert.equal(contentOf(blocks[0]), "alpha:pending");
-  assert.equal(contentOf(blocks[1]), "supercalifragilisticword");
-  assert.ok(blocks[0].startsWith("! "));
-  assert.ok(blocks[1].startsWith("● "));
+  assert.equal(contentOf(narrow.slice(firstRow, secondRow)), "#1alphapending");
+  assert.equal(contentOf(narrow.slice(secondRow)), "#2supercalifragilisticword");
+  assert.ok(!narrow.includes(""));
 });
 
 test("status watcher refreshes on created, replaced, and removed board files and stops on dispose", async () => {
@@ -454,7 +473,7 @@ test("project subject parsing keeps every word and styles the name before the fi
   assert.equal(parseProjectSubject("").displayText, "(untitled)");
 });
 
-test("panel model styles role segments with hanging indent and wraps without losing subject words", () => {
+test("panel model groups rows into ordered categories with #id name first lines and muted detail lines", () => {
   const snapshot = {
     kind: "rows",
     rows: [
@@ -464,36 +483,90 @@ test("panel model styles role segments with hanging indent and wraps without los
         status: "active",
       },
       { id: 2, subject: "Dctlab: blockers parked", status: "pending" },
+      { id: 3, subject: "Reminders: active", status: "active" },
+      { id: 4, subject: "custom: hidden ops", status: "active", metadata: { kind: "operations" } },
+      { id: 5, subject: "hc-tidy: clean", status: "watching" },
     ],
   };
   const model = buildPanelModel(snapshot, 42);
-  assert.equal(model.header, "Project status · 2");
+  assert.equal(model.header, "Project status · 3");
   assert.equal(model.divider, "─".repeat(40));
-  assert.equal(model.blocks.length, 2);
-  const portstamp = model.blocks[0];
+  assert.equal(model.count, 3);
+  assert.deepEqual(
+    model.groups.map((group) => group.title),
+    ["Apps", "Homelab", "Dev Tooling"],
+  );
+  const portstamp = model.groups[0].blocks[0];
+  assert.equal(portstamp.category, "Apps");
   assert.equal(portstamp.tone, "success");
   assert.equal(portstamp.glyph, "✓");
+  assert.equal(portstamp.nameText, "#1 Portstamp");
   assert.deepEqual(
     portstamp.lines.map((line) => line.text),
-    ["✓ Portstamp: idle; main 34c42bc; PR #16", "  merged; verifier PASS;"],
+    ["✓ #1 Portstamp", "  idle; main 34c42bc; PR #16 merged;", "  verifier PASS;"],
   );
   assert.deepEqual(portstamp.lines[0].segments, [
     { role: "glyph", text: "✓" },
     { role: "space", text: " " },
-    { role: "name", text: "Portstamp:" },
-    { role: "detail", text: " idle; main 34c42bc; PR #16" },
+    { role: "name", text: "#1 Portstamp" },
   ]);
   assert.deepEqual(portstamp.lines[1].segments, [
     { role: "indent", text: "  " },
-    { role: "detail", text: "merged; verifier PASS;" },
+    { role: "detail", text: "idle; main 34c42bc; PR #16 merged;" },
   ]);
-  assert.equal(portstamp.lines[0].segments.map((s) => s.text).join("").trimEnd(), portstamp.lines[0].text);
   assert.ok(portstamp.lines.every((line) => Array.from(line.text).length <= model.width));
-  const dctlab = model.blocks[1];
+  const dctlab = model.groups[1].blocks[0];
+  assert.equal(dctlab.category, "Homelab");
   assert.equal(dctlab.tone, "warning");
   assert.equal(dctlab.glyph, "!");
-  assert.equal(dctlab.lines[0].text, "! Dctlab: blockers parked");
-  assert.ok(dctlab.lines[0].segments.some((s) => s.role === "name" && s.text === "Dctlab:"));
+  assert.deepEqual(
+    dctlab.lines.map((line) => line.text),
+    ["! #2 Dctlab", "  blockers parked"],
+  );
+  const tidy = model.groups[2].blocks[0];
+  assert.equal(tidy.category, "Dev Tooling");
+  assert.deepEqual(
+    tidy.lines.map((line) => line.text),
+    ["○ #5 hc-tidy", "  clean"],
+  );
+  assert.ok(
+    !model.groups.some((group) =>
+      group.blocks.some((block) => ["Reminders", "custom"].includes(block.name)),
+    ),
+  );
+});
+
+test("category classifier, operations predicate, and category list share one deterministic mapping", () => {
+  assert.deepEqual(
+    CATEGORIES.map((category) => category.title),
+    ["Apps", "Homelab", "Dev Tooling"],
+  );
+  assert.equal(DEFAULT_CATEGORY, "Dev Tooling");
+  assert.equal(categoryForRow({ subject: "Portstamp: active" }), "Apps");
+  assert.equal(categoryForRow({ subject: "portstamp-bootc: queued" }), "Apps");
+  assert.equal(categoryForRow({ subject: "Portstamp_Bootc: queued" }), "Apps");
+  assert.equal(categoryForRow({ subject: "Portstamp Bootc: queued" }), "Apps");
+  assert.equal(categoryForRow({ subject: "Goalie: running" }), "Apps");
+  assert.equal(categoryForRow({ subject: "Dctlab: blockers parked" }), "Homelab");
+  assert.equal(categoryForRow({ subject: "DCTLAB: active" }), "Homelab");
+  for (const name of [
+    "hc-tidy",
+    "chief-ops",
+    "agent-sandbox",
+    "bootstrap-agentic-dev",
+    "pstack-setup",
+    "injection-sentinel",
+    "omp-project-status",
+    "opencode-project-status",
+    "unknown-project",
+  ]) {
+    assert.equal(categoryForRow({ subject: `${name}: active` }), "Dev Tooling");
+  }
+  assert.equal(categoryForRow({ subject: "no colon subject" }), "Dev Tooling");
+  assert.equal(isOperationsRow({ subject: "Reminders: active" }), true);
+  assert.equal(isOperationsRow({ subject: "Chief runtime: merged+live" }), true);
+  assert.equal(isOperationsRow({ subject: "anything: active", metadata: { kind: "operations" } }), true);
+  assert.equal(isOperationsRow({ subject: "Portstamp: active", metadata: { kind: "project" } }), false);
 });
 
 test("theme palette resolves OpenCode semantic tokens and safely falls back when missing or partial", () => {
