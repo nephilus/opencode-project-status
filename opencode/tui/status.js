@@ -3,8 +3,18 @@ import { dirname } from "node:path";
 import { resolveBoardPath, readBoard } from "../../src/board.js";
 
 export const HIDDEN_ROW_STATUSES = Object.freeze(["deleted", "archived"]);
-export const DEFAULT_PANEL_WIDTH = 42;
+// The live OpenCode sidebar pane is narrower than the old 42-column default
+// (owner screenshot: ~26-30 usable columns plus the box's 2 padding columns).
+// The real host currently passes only {sessionID} to sidebar.content, so this
+// conservative default keeps every emitted line inside the live pane. When a
+// host does pass `width`, buildPanelModel trusts it as the full sidebar width.
+export const DEFAULT_PANEL_WIDTH = 28;
 export const MIN_CONTENT_WIDTH = 4;
+export const FULL_WRAP_MIN_WIDTH = 36;
+export const MEDIUM_DETAIL_MIN_WIDTH = 24;
+export const NARROW_DETAIL_MAX_LINES = 1;
+export const MEDIUM_DETAIL_MAX_LINES = 2;
+export const NARROW_NAME_MAX_LINES = 2;
 export const DEFAULT_POLL_INTERVAL_MS = 250;
 export const EMPTY_MESSAGE = "No active rows.";
 export const UNAVAILABLE_MESSAGE = "Project status unavailable";
@@ -244,7 +254,60 @@ export function resolveThemePalette(theme) {
   return { header, divider, name, detail, tones };
 }
 
-function buildRowBlock(row, maxWidth, index) {
+function normalizeColumns(width) {
+  const numeric = Number(width);
+  return Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : DEFAULT_PANEL_WIDTH;
+}
+
+function appendEllipsis(text, maxWidth) {
+  const width = Math.max(1, Math.floor(Number(maxWidth) || 1));
+  const characters = Array.from(String(text ?? ""));
+  if (characters.length === 0) return "…".slice(0, width);
+  if (characters.length + 2 <= width) return `${characters.join("")} …`;
+  if (characters.length + 1 <= width) return `${characters.join("")}…`;
+  const room = width - 1;
+  if (room <= 0) return "…";
+  const slice = characters.slice(0, room);
+  // Prefer the latest clause or word boundary that fits before the ellipsis so
+  // a truncated detail never cuts through an identifier or status token.
+  let boundary = -1;
+  for (let index = slice.length - 1; index >= 0; index -= 1) {
+    const character = slice[index];
+    if (character === " " || character === ";" || character === ",") {
+      boundary = index;
+      break;
+    }
+  }
+  if (boundary >= 0) {
+    const boundaryCharacter = slice[boundary];
+    if (boundaryCharacter === " ") {
+      const trimmed = slice.slice(0, boundary).join("").trimEnd();
+      if (!trimmed) return "…";
+      return trimmed.length + 2 <= width ? `${trimmed} …` : `${trimmed}…`;
+    }
+    const kept = slice.slice(0, boundary + 1).join("").trimEnd();
+    if (!kept) return "…";
+    return kept.length + 2 <= width ? `${kept} …` : `${kept}…`;
+  }
+  return `${slice.join("")}…`;
+}
+
+/**
+ * Wraps text at word boundaries and, when maxLines is finite, abbreviates the
+ * last allowed line with `…`. Hidden content stays in the caller's original
+ * field; only the visible lines are shortened.
+ */
+export function wrapTruncated(value, maxWidth, maxLines = Infinity) {
+  const width = Math.max(1, Math.floor(Number(maxWidth) || 1));
+  const lines = wrapLine(value, width);
+  const limit = Number.isFinite(maxLines) ? Math.max(1, Math.floor(maxLines)) : Infinity;
+  if (lines.length <= limit) return { lines, truncated: false };
+  const kept = lines.slice(0, limit);
+  kept[limit - 1] = appendEllipsis(kept[limit - 1], width);
+  return { lines: kept, truncated: true };
+}
+
+function buildRowBlock(row, maxWidth, index, limits = {}) {
   const subject = compactSubject(row?.subject);
   const tone = deriveTone(subject, row?.status);
   const glyph = TONE_GLYPHS[tone];
@@ -252,11 +315,14 @@ function buildRowBlock(row, maxWidth, index) {
   const bodyWidth = Math.max(1, maxWidth - 2);
   const displayLabel = `#${index}`;
   const nameText = `${displayLabel} ${parsed.name}`;
-  const nameLines = wrapLine(nameText, bodyWidth);
-  if (nameLines.length === 0) return null;
-  const detailLines = parsed.detail ? wrapLine(parsed.detail, bodyWidth) : [];
+  const nameResult = wrapTruncated(nameText, bodyWidth, limits.nameMaxLines ?? Infinity);
+  if (nameResult.lines.length === 0) return null;
+  const detailResult = parsed.detail
+    ? wrapTruncated(parsed.detail, bodyWidth, limits.detailMaxLines ?? Infinity)
+    : { lines: [], truncated: false };
+  const truncated = nameResult.truncated || detailResult.truncated;
   const lines = [];
-  nameLines.forEach((wrappedLine, lineIndex) => {
+  nameResult.lines.forEach((wrappedLine, lineIndex) => {
     const segments = [];
     if (lineIndex === 0) {
       segments.push({ role: "glyph", text: glyph }, { role: "space", text: " " });
@@ -264,20 +330,25 @@ function buildRowBlock(row, maxWidth, index) {
       segments.push({ role: "indent", text: HANGING_INDENT });
     }
     if (wrappedLine) segments.push({ role: "name", text: wrappedLine });
+    const lineTruncated = nameResult.truncated && lineIndex === nameResult.lines.length - 1;
     lines.push({
       text: `${lineIndex === 0 ? `${glyph} ` : HANGING_INDENT}${wrappedLine}`,
       segments,
+      truncated: lineTruncated,
     });
   });
-  for (const wrappedLine of detailLines) {
+  detailResult.lines.forEach((wrappedLine, lineIndex) => {
+    const lineTruncated =
+      detailResult.truncated && lineIndex === detailResult.lines.length - 1;
     lines.push({
       text: `${HANGING_INDENT}${wrappedLine}`,
       segments: [
         { role: "indent", text: HANGING_INDENT },
         { role: "detail", text: wrappedLine },
       ],
+      truncated: lineTruncated,
     });
-  }
+  });
   return {
     id: row?.id,
     index,
@@ -290,15 +361,17 @@ function buildRowBlock(row, maxWidth, index) {
     name: parsed.name,
     detail: parsed.detail,
     nameText,
+    truncated,
     lines,
   };
 }
 
 export function contentWidth(width = DEFAULT_PANEL_WIDTH) {
-  const numeric = Number(width);
-  const columns = Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : DEFAULT_PANEL_WIDTH;
-  // The sidebar box has one column of padding on each side, so the content
-  // width is columns - 2, with a 4-column floor for very narrow panes.
+  const columns = normalizeColumns(width);
+  // The plugin's sidebar box has one column of padding on each side, so the
+  // usable content width is columns - 2 (the fake host and any host-supplied
+  // width are the full sidebar width, not already minus this box's padding).
+  // A 4-column floor keeps pathological narrow panes renderable.
   return Math.max(MIN_CONTENT_WIDTH, columns - 2);
 }
 
@@ -469,11 +542,25 @@ export function sameSnapshot(left, right) {
  * (glyph/name/detail). Rows are renumbered sequentially in display order; the
  * board id is retained on the block for actions. The name line is
  * `#<index> <name>`; detail lines sit under a two-column hanging indent.
- * Every emitted line fits within contentWidth(width), wrapping rather than
- * truncating content. Empty and error views stay wrapped too.
+ * Every emitted line fits within contentWidth(width). At width >= 36 all
+ * content wraps as before; below 36 details are capped (2 lines at >= 24,
+ * 1 line below 24) and names cap at 2 lines, abbreviated with `…` at a clause
+ * or word boundary while blocks retain the full subject/detail/name. Empty and
+ * error views stay wrapped too.
  */
 export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
-  const maxWidth = contentWidth(width);
+  const columns = normalizeColumns(width);
+  const maxWidth = contentWidth(columns);
+  const narrow = columns < FULL_WRAP_MIN_WIDTH;
+  const limits = narrow
+    ? {
+        nameMaxLines: NARROW_NAME_MAX_LINES,
+        detailMaxLines:
+          columns >= MEDIUM_DETAIL_MIN_WIDTH
+            ? MEDIUM_DETAIL_MAX_LINES
+            : NARROW_DETAIL_MAX_LINES,
+      }
+    : {};
   const safeSnapshot = snapshot && typeof snapshot === "object" ? snapshot : null;
   const candidateRows =
     safeSnapshot?.kind === "rows" && Array.isArray(safeSnapshot.rows)
@@ -488,7 +575,7 @@ export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
   for (const category of CATEGORIES) {
     const blocks = [];
     for (const row of rowsByCategory.get(category.title)) {
-      const block = buildRowBlock(row, maxWidth, count + 1);
+      const block = buildRowBlock(row, maxWidth, count + 1, limits);
       if (!block) continue;
       count += 1;
       blocks.push(block);
@@ -501,7 +588,7 @@ export function buildPanelModel(snapshot, width = DEFAULT_PANEL_WIDTH) {
     });
   }
   const header = truncateLine(`${PANEL_TITLE} · ${count}`, maxWidth);
-  const divider = "─".repeat(maxWidth);
+  const divider = "─".repeat(Math.max(1, maxWidth));
   const messages = [];
   if (count === 0) {
     if (safeSnapshot?.kind === "rows") {

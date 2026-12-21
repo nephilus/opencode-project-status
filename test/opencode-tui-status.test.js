@@ -6,6 +6,8 @@ import test from "node:test";
 import {
   CATEGORIES,
   DEFAULT_CATEGORY,
+  DEFAULT_PANEL_WIDTH,
+  FULL_WRAP_MIN_WIDTH,
   MIN_CONTENT_WIDTH,
   TONE_GLYPHS,
   buildPanelModel,
@@ -147,12 +149,9 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
       "! #1 alpha",
       "  pending",
       "● #2 gamma",
-      "  active",
-      "  with",
-      "  newline",
+      "  active …",
       "● #3 zeta",
-      "  in",
-      "  progress",
+      "  in …",
     ]);
     const narrowHeadings = new Set(["Dev", "Tooling"]);
     assert.ok(
@@ -161,7 +160,7 @@ test("readStatusSnapshot keeps visible rows in board order and formats one safe 
         .every((line) => line.startsWith("! ") || line.startsWith("● ") || line.startsWith("  ")),
     );
     assert.ok(narrow.every((line) => Array.from(line).length <= contentWidth(12)));
-    assert.ok(narrow.every((line) => !line.endsWith("…")));
+    assert.ok(narrow.includes("  active …"));
     assert.ok(narrow.every((line) => line === line.trimEnd()));
     assert.equal(truncateLine("abcdefghij", 5), "abcd…");
     assert.equal(truncateLine("abc", 5), "abc");
@@ -307,10 +306,14 @@ test("wrapLine wraps at word boundaries, preserves all content, and never leaves
   }
 });
 
-test("narrow widths use a sane minimum and do not loop or lose content", () => {
-  assert.equal(contentWidth(0), contentWidth(42));
-  assert.equal(contentWidth(-5), contentWidth(42));
-  assert.equal(contentWidth(Number.NaN), contentWidth(42));
+test("narrow widths use a sane minimum and do not loop or lose full block data", () => {
+  assert.equal(DEFAULT_PANEL_WIDTH, 28);
+  assert.equal(contentWidth(0), contentWidth(DEFAULT_PANEL_WIDTH));
+  assert.equal(contentWidth(-5), contentWidth(DEFAULT_PANEL_WIDTH));
+  assert.equal(contentWidth(Number.NaN), contentWidth(DEFAULT_PANEL_WIDTH));
+  assert.equal(contentWidth(28), 26);
+  assert.equal(contentWidth(34), 32);
+  assert.equal(contentWidth(42), 40);
   assert.equal(contentWidth(3), MIN_CONTENT_WIDTH);
   const lines = wrapLine("abcdefghij klm", 1);
   assert.equal(lines.join(""), "abcdefghijklm");
@@ -329,13 +332,14 @@ test("narrow widths use a sane minimum and do not loop or lose content", () => {
   const firstRow = narrow.findIndex((line) => line.startsWith("! "));
   const secondRow = narrow.findIndex((line) => line.startsWith("● "));
   assert.ok(firstRow > 0 && secondRow > firstRow);
-  const contentOf = (lines) =>
-    lines
-      .map((line) => line.slice(2))
-      .join("")
-      .replace(/\s+/g, "");
-  assert.equal(contentOf(narrow.slice(firstRow, secondRow)), "#1alphapending");
-  assert.equal(contentOf(narrow.slice(secondRow)), "#2supercalifragilisticword");
+  const narrowModel = buildPanelModel(snapshot, 3);
+  const narrowBlocks = narrowModel.groups.flatMap((group) => group.blocks);
+  assert.deepEqual(
+    narrowBlocks.map((block) => block.subject),
+    ["alpha: pending", "supercalifragilistic word"],
+  );
+  assert.ok(narrowBlocks.every((block) => block.truncated === true));
+  assert.ok(narrow.some((line) => line.endsWith("…")));
   assert.ok(!narrow.includes(""));
 });
 
@@ -683,7 +687,129 @@ test("panel model renumbers sequentially across sorted categories and keeps boar
   assert.equal(blocks[4].lines[0].text, "○ #5 hc-tidy");
 });
 
-test("pathological rows wrap without exceeding content width and drop no characters at any width", () => {
+test("width policy caps detail/name lines with ellipsis below 36 and preserves all content at 36+", () => {
+  const snapshot = {
+    kind: "rows",
+    rows: [
+      {
+        id: 1,
+        subject: "Portstamp: idle; main 34c42bc; PR #16 merged; verifier PASS; CI green",
+        status: "active",
+      },
+      { id: 2, subject: "goalie: running", status: "active" },
+    ],
+  };
+
+  const live = buildPanelModel(snapshot, 28);
+  assert.equal(live.width, 26);
+  assert.equal(live.divider, "─".repeat(26));
+  const portstamp = live.groups[0].blocks[0];
+  assert.equal(
+    portstamp.subject,
+    "Portstamp: idle; main 34c42bc; PR #16 merged; verifier PASS; CI green",
+  );
+  assert.equal(portstamp.detail, "idle; main 34c42bc; PR #16 merged; verifier PASS; CI green");
+  assert.equal(portstamp.truncated, true);
+  assert.deepEqual(
+    portstamp.lines.map((line) => line.text),
+    ["✓ #1 Portstamp", "  idle; main 34c42bc; PR", "  #16 merged; verifier …"],
+  );
+  assert.equal(portstamp.lines.at(-1).truncated, true);
+  assert.equal(portstamp.lines[0].truncated, false);
+  assert.ok(portstamp.lines.every((line) => Array.from(line.text).length <= live.width));
+  assert.equal(live.groups[0].blocks[1].truncated, false);
+
+  // Below 24 columns detail caps at one line; 24-35 columns allow two.
+  const twentyFour = buildPanelModel(snapshot, 24);
+  assert.equal(
+    twentyFour.groups[0].blocks[0].lines.filter((line) =>
+      line.segments.some((segment) => segment.role === "detail"),
+    ).length,
+    2,
+  );
+  const eighteen = buildPanelModel(snapshot, 18);
+  const shortDetail = eighteen.groups[0].blocks[0].lines.filter((line) =>
+    line.segments.some((segment) => segment.role === "detail"),
+  );
+  assert.equal(shortDetail.length, 1);
+  assert.equal(shortDetail[0].truncated, true);
+  assert.ok(shortDetail[0].text.endsWith("…"));
+
+  // At 36+ columns every detail/name line is kept with no ellipsis.
+  for (const width of [FULL_WRAP_MIN_WIDTH, 42, 60, 80]) {
+    const wide = buildPanelModel(snapshot, width);
+    const widePortstamp = wide.groups[0].blocks[0];
+    assert.equal(widePortstamp.truncated, false);
+    assert.ok(widePortstamp.lines.every((line) => line.truncated === false));
+    assert.ok(widePortstamp.lines.every((line) => !line.text.endsWith("…")));
+    assert.equal(
+      widePortstamp.lines
+        .filter((line) => line.segments.some((segment) => segment.role === "detail"))
+        .map((line) => line.segments.find((segment) => segment.role === "detail").text)
+        .join(" ")
+        .replace(/\s+/g, " "),
+      "idle; main 34c42bc; PR #16 merged; verifier PASS; CI green",
+    );
+  }
+});
+
+test("truncated detail breaks at the last clause or word boundary before the ellipsis", () => {
+  const boundarySnapshot = {
+    kind: "rows",
+    rows: [{ id: 1, subject: "alpha: alpha beta; xy zz tail", status: "active" }],
+  };
+  const model = buildPanelModel(boundarySnapshot, 18);
+  const detail = model.groups[0].blocks[0].lines.at(-1);
+  assert.equal(detail.text, "  alpha beta; …");
+  assert.equal(detail.truncated, true);
+  assert.equal(model.groups[0].blocks[0].detail, "alpha beta; xy zz tail");
+  assert.equal(model.groups[0].blocks[0].subject, "alpha: alpha beta; xy zz tail");
+  assert.ok(Array.from(detail.text).length <= model.width);
+});
+
+test("short names never truncate and long names wrap at most two lines then ellipsis below 36", () => {
+  const longName = "a-very-long-project-name-that-keeps-going-and-going";
+  const snapshot = {
+    kind: "rows",
+    rows: [
+      { id: 1, subject: "Portstamp: merged", status: "active" },
+      { id: 2, subject: `${longName}: detail survives`, status: "active" },
+    ],
+  };
+  const model = buildPanelModel(snapshot, 28);
+  const portstamp = model.groups[0].blocks[0];
+  assert.equal(portstamp.truncated, false);
+  assert.equal(portstamp.lines[0].text, "✓ #1 Portstamp");
+  assert.equal(portstamp.name, "Portstamp");
+  const longBlock = model.groups[1].blocks[0];
+  assert.equal(longBlock.subject, `${longName}: detail survives`);
+  assert.equal(longBlock.name, longName);
+  assert.equal(longBlock.detail, "detail survives");
+  assert.equal(longBlock.truncated, true);
+  const nameLines = longBlock.lines.filter((line) =>
+    line.segments.some((segment) => segment.role === "name"),
+  );
+  assert.equal(nameLines.length, 2);
+  assert.equal(nameLines[0].text, "● #2");
+  assert.ok(nameLines[1].text.endsWith("…"));
+  assert.equal(nameLines[1].truncated, true);
+  assert.ok(longBlock.lines.every((line) => Array.from(line.text).length <= model.width));
+
+  const wide = buildPanelModel(snapshot, 42);
+  const wideLong = wide.groups[1].blocks[0];
+  assert.equal(wideLong.truncated, false);
+  assert.ok(wideLong.lines.every((line) => !line.truncated));
+  assert.equal(
+    wideLong.lines
+      .filter((line) => line.segments.some((segment) => segment.role === "name"))
+      .map((line) => line.segments.find((segment) => segment.role === "name").text)
+      .join("")
+      .replace(/\s+/g, ""),
+    `#2${longName}`,
+  );
+});
+
+test("pathological width matrix keeps every line within usable width and divider exact", () => {
   const longToken = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
   const longPath =
     "verification/artifacts/20261222-sidebar-format/visual-proof/sidebar-board-render.png";
@@ -707,33 +833,69 @@ test("pathological rows wrap without exceeding content width and drop no charact
     compact(`#3 Dctlab: blockers parked; token ${longToken} tail`),
     compact(`#4 hc-tidy: clean; token ${longToken}`),
   ];
-  for (const width of [8, 10, 14, 18, 24, 30, 42, 60]) {
+  const widths = [8, 10, 12, 14, 18, 24, 30, 36, 42, 60, 80];
+  for (const width of widths) {
     const maxWidth = contentWidth(width);
     const model = buildPanelModel(snapshot, width);
     const body = statusLines(snapshot, width);
     const lines = [model.header, model.divider, "", ...body];
     assert.equal(model.width, maxWidth);
-    assert.equal(model.divider, "─".repeat(maxWidth));
+    assert.equal(model.divider, "─".repeat(Math.max(1, maxWidth)));
+    assert.equal(model.divider.length, maxWidth);
     assert.ok(
       lines.every((line) => Array.from(line).length <= maxWidth),
       `line exceeded contentWidth(${width})=${maxWidth}`,
     );
     assert.ok(body.every((line) => line === line.trimEnd()));
+    assert.ok(body.every((line) => !line.includes("\n") && !line.includes("\t")));
+    const blocks = model.groups.flatMap((group) => group.blocks);
+    assert.equal(blocks.length, 4, `expected four blocks at width ${width}`);
+    assert.deepEqual(
+      blocks.map((block) => block.displayLabel),
+      ["#1", "#2", "#3", "#4"],
+      `unexpected row numbering at width ${width}`,
+    );
+    assert.ok(
+      blocks.every((block) => block.lines.every((line) => Array.from(line.text).length <= maxWidth)),
+    );
     const rows = [];
     for (const line of body) {
       if (/^[✓!✗●○] /.test(line)) rows.push([line]);
       else if (line.startsWith("  ") && rows.length > 0) rows.at(-1).push(line);
     }
     assert.equal(rows.length, 4, `expected four wrapped rows at width ${width}`);
-    assert.deepEqual(
-      rows.map((block) =>
-        block
-          .map((line) => line.slice(2))
-          .join("")
-          .replace(/\s+/g, ""),
-      ),
-      expected,
-      `row content changed at width ${width}`,
-    );
+    if (width >= FULL_WRAP_MIN_WIDTH) {
+      assert.deepEqual(
+        rows.map((block) =>
+          block
+            .map((line) => line.slice(2))
+            .join("")
+            .replace(/\s+/g, ""),
+        ),
+        expected,
+        `row content changed at width ${width}`,
+      );
+      assert.ok(blocks.every((block) => block.truncated === false));
+      assert.ok(body.every((line) => !line.endsWith("…")));
+      assert.equal(
+        blocks[0].subject,
+        `Portstamp: merged; main 34c42bc; ${longPath}; verifier PASS`,
+      );
+    } else {
+      assert.ok(
+        blocks.some((block) => block.truncated === true),
+        `expected truncation below 36 at width ${width}`,
+      );
+      assert.ok(
+        blocks.every((block) =>
+          block.lines.some((line) => line.truncated === true && line.text.endsWith("…")),
+        ),
+        `expected ellipsis flag on abbreviated rows at width ${width}`,
+      );
+      assert.equal(
+        blocks[0].subject,
+        `Portstamp: merged; main 34c42bc; ${longPath}; verifier PASS`,
+      );
+    }
   }
 });

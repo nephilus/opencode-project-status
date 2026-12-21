@@ -1,0 +1,4 @@
+timestamp=2026-12-21T22:55:05.745Z level=INFO run=d935b51d message="cli starting" version=2.5.1 channel=latest local=false args="[\"serve\",\"--stdio\",\"--port\",\"0\"]" role=cli
+timestamp=2026-12-21T22:55:05.849Z level=ERROR run=d935b51d message="cli process failed" cause="Cause([Fail(ServeError (cause: Error: permission denied 127.0.0.1:0))])" args="[\"serve\",\"--stdio\",\"--port\",\"0\"]" role=cli
+timestamp=2026-12-21T22:55:05.646Z level=INFO run=59b03213 message="cli starting" version=2.5.1 channel=latest local=false args="[\"run\",\"reply with ok\"]" role=cli
+timestamp=2026-12-21T22:55:05.860Z level=ERROR run=59b03213 message="run could not resolve its server" cause="Error: Standalone server exited before reporting readiness" role=cli

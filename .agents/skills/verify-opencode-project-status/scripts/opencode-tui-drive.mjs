@@ -765,10 +765,6 @@ function waitFor(predicate, timeoutMs = 3000) {
   });
 }
 
-function stripRowPrefix(lines) {
-  return lines.map((line) => line.slice(2)).join(" ");
-}
-
 function expectCleanSpacing(lines, label) {
   assert(
     lines.every((line) => !line.includes("\n") && !line.includes("\t")),
@@ -803,10 +799,6 @@ function expectRowMarkers(lines, label) {
     ),
     `${label} body line missing category heading, tone glyph, or hanging indent`,
   );
-  assert(
-    body.every((line) => line === "" || !line.endsWith("…")),
-    `${label} body rows were truncated instead of wrapped`,
-  );
 }
 
 try {
@@ -838,13 +830,6 @@ try {
   // operations rows (Reminders, Chief runtime) and deleted/archived rows hidden.
   const displayedIds = [1, 6, 3, 7, 9, 10, 11];
   const visibleRows = displayedIds.map((id) => rows.find((row) => row.id === id));
-  const rowContent = (row, position) =>
-    `#${position + 1}${row.subject
-      .replace(/[\u0000-\u001f\u007f]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .replace(/:/g, "")
-      .replace(/\s+/g, "")}`;
   seedBoard(boardPath, rows);
 
   assert(plugin.id === PLUGIN_ID, `unexpected plugin id ${plugin.id}`);
@@ -1116,9 +1101,23 @@ try {
   assert(
     narrowRowBlocks.every(
       (block, index) =>
-        stripRowPrefix(block).replace(/\s+/g, "") === rowContent(visibleRows[index], index),
+        block.length >= 2 &&
+        new RegExp(`^[✓!✗●○] #${index + 1}( |$)`).test(block[0]),
     ),
-    "narrow wrap lost or reordered project content",
+    "narrow rows lost their sequential #index marker or detail lines",
+  );
+  assert(
+    narrowRowBlocks.slice(0, -1).every((block) => block.at(-1).endsWith("…")),
+    "narrow rows did not mark truncated detail/name lines with an ellipsis",
+  );
+  assert(
+    JSON.stringify(narrowRowBlocks.at(-1)) === JSON.stringify(["○ #7 plain", "  subject"]),
+    "short row should fit without truncation at narrow width",
+  );
+  assert(
+    JSON.stringify(narrowRowBlocks[0]) ===
+      JSON.stringify(["✓ #1", "  Portsta…", "  idle; …"]),
+    "long first row should truncate at the narrow width with ellipsis",
   );
   assert(
     narrowBody.filter((line) => line === "").length === 2,

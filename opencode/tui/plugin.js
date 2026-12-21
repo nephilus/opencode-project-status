@@ -158,22 +158,25 @@ export function createTuiPlugin(options = {}) {
             const palette = readPalette(context);
             const lines = [
               jsx("text", {
+                wrapMode: "none",
                 ...fgProps(palette.header),
                 children: jsx("b", { children: model.header }),
               }),
               jsx("text", {
+                wrapMode: "none",
                 ...fgProps(palette.divider),
                 children: model.divider,
               }),
             ];
             if (model.groups.length > 0 || model.messages.length > 0) {
-              lines.push(jsx("text", { children: "" }));
+              lines.push(jsx("text", { wrapMode: "none", children: "" }));
               if (model.groups.length > 0) {
                 model.groups.forEach((group, groupIndex) => {
-                  if (groupIndex > 0) lines.push(jsx("text", { children: "" }));
+                  if (groupIndex > 0) lines.push(jsx("text", { wrapMode: "none", children: "" }));
                   for (const headingLine of group.headingLines) {
                     lines.push(
                       jsx("text", {
+                        wrapMode: "none",
                         ...fgProps(palette.name),
                         children: jsx("b", { children: headingLine }),
                       }),
@@ -183,6 +186,7 @@ export function createTuiPlugin(options = {}) {
                     for (const line of block.lines) {
                       lines.push(
                         jsx("text", {
+                          wrapMode: "none",
                           children: renderSegments(
                             line.segments,
                             palette,
@@ -198,6 +202,7 @@ export function createTuiPlugin(options = {}) {
                 for (const message of model.messages) {
                   lines.push(
                     jsx("text", {
+                      wrapMode: "none",
                       ...fgProps(segmentColor(message.role, palette)),
                       children: message.text,
                     }),
