@@ -796,6 +796,8 @@ function checkOpencodeTui() {
   const composeBoard = driveJson("COMPOSE_BOARD_JSON");
   const composeArg = driveJson("COMPOSE_ARG_JSON");
   const composeCancel = driveJson("COMPOSE_CANCEL_JSON");
+  const composeUnmatched = driveJson("COMPOSE_UNMATCHED_JSON");
+  const composeNoDialog = driveJson("COMPOSE_NODIALOG_JSON");
   const composeNoSession = driveJson("COMPOSE_NOSESSION_JSON");
   const composeError = driveJson("COMPOSE_ERROR_JSON");
   const composeFallback = driveJson("COMPOSE_FALLBACK_JSON");
@@ -808,6 +810,14 @@ function checkOpencodeTui() {
     composeSelect?.result?.ok === true &&
       composeSelect?.selectCalls?.length === 1 &&
       composeSelect.selectCalls[0].options?.length === 2 &&
+      composeSelect.selectCalls[0].options.every(
+        (option) =>
+          typeof option.value === "string" &&
+          typeof option.title === "string" &&
+          option.title.trim().length > 0 &&
+          option.label === undefined,
+      ) &&
+      composeSelect.selectCalls[0].options[1]?.title === "#2 compose-beta: active work" &&
       composeSelect.promptCalls?.[0]?.title === "compose-beta: active work" &&
       composeSelect.promptCalls?.[0]?.placeholder ===
         "What do you want to do with this project?" &&
@@ -860,6 +870,29 @@ function checkOpencodeTui() {
       composeCancel?.toasts?.length === 2 &&
       composeCancel.toasts.every((toast) => toast.variant === "info"),
     "compose cancel and blank input showed info toasts and never called session.generate",
+  );
+  check(
+    "opencode-tui.compose.unmatched.warning",
+    composeUnmatched?.result?.ok === false &&
+      composeUnmatched.result.reason === "row-not-found" &&
+      composeUnmatched?.selectCalls?.length === 1 &&
+      composeUnmatched?.promptCalls?.length === 0 &&
+      composeUnmatched?.generateCalls?.length === 0 &&
+      composeUnmatched?.boardUnchanged === true &&
+      composeUnmatched?.toasts?.at(-1)?.variant === "warning" &&
+      /"99"/.test(composeUnmatched?.toasts?.at(-1)?.message ?? "") &&
+      /does not match any row/.test(composeUnmatched?.toasts?.at(-1)?.message ?? ""),
+    "compose warned with the unmatched select value instead of silently cancelling or sending",
+  );
+  check(
+    "opencode-tui.compose.nodialog.error",
+    composeNoDialog?.result?.ok === false &&
+      composeNoDialog.result.reason === "no-dialog" &&
+      composeNoDialog?.selectCalls?.length === 0 &&
+      composeNoDialog?.promptCalls?.length === 0 &&
+      composeNoDialog?.generateCalls?.length === 0 &&
+      composeNoDialog?.toasts?.at(-1)?.variant === "error",
+    "compose showed an error toast when the host offered neither select nor prompt dialogs",
   );
   check(
     "opencode-tui.compose.nosession",

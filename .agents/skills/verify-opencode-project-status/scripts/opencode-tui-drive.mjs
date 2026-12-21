@@ -94,19 +94,32 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   const theme = Object.prototype.hasOwnProperty.call(options, "theme")
     ? options.theme
     : realTheme();
-  const dialog = {
-    async prompt(args) {
+  const dialog = { clear() {} };
+  if (options.prompt !== false) {
+    dialog.prompt = async (args) => {
       promptCalls.push(args);
       const next = promptAnswers.shift();
       return typeof next === "function" ? next(args) : next;
-    },
-    clear() {},
-  };
+    };
+  }
   if (options.select !== false) {
     dialog.select = async (args) => {
       selectCalls.push(args);
+      const optionList = Array.isArray(args?.options) ? args.options : [];
+      for (const option of optionList) {
+        assert(
+          typeof option?.title === "string" && option.title.trim().length > 0,
+          "dialog.select option must have a non-empty title (real host renders title)",
+        );
+      }
       const next = selectAnswers.shift();
-      return typeof next === "function" ? next(args) : next;
+      if (typeof next === "function") return next(args);
+      if (next === undefined) return undefined;
+      const wanted = String(next);
+      const selected = optionList.find(
+        (option) => String(option.value) === wanted || option.title === wanted,
+      );
+      return selected ? selected.value : wanted;
     };
   }
 
@@ -783,6 +796,21 @@ try {
     "compose select options did not exclude archived rows",
   );
   assert(
+    composeHost.selectCalls[0].options.every(
+      (option) =>
+        typeof option.value === "string" &&
+        typeof option.title === "string" &&
+        option.title.trim().length > 0 &&
+        option.label === undefined,
+    ),
+    "compose select options did not use real-host {value,title} shape",
+  );
+  assert(
+    composeHost.selectCalls[0].options.map((option) => option.title).join(" | ") ===
+      "#1 compose-alpha: waiting | #2 compose-beta: active work",
+    "compose select option titles mismatch",
+  );
+  assert(
     composeHost.promptCalls.length === 1 &&
       composeHost.promptCalls[0].title === "compose-beta: active work" &&
       composeHost.promptCalls[0].placeholder ===
@@ -892,6 +920,76 @@ try {
     promptCalls: cancelHost.promptCalls,
     generateCalls: cancelHost.generateCalls,
     toasts: cancelHost.toasts,
+  });
+
+  const unmatchedHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-unmatched" },
+    42,
+    { selectAnswers: ["99"] },
+  );
+  await composePlugin.setup(unmatchedHost.ctx);
+  const unmatchedCommand = unmatchedHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const unmatchedBefore = JSON.stringify(readBoard(composeBoardPath));
+  const unmatchedResult = await unmatchedCommand.run();
+  const unmatchedAfter = JSON.stringify(readBoard(composeBoardPath));
+  assert(
+    unmatchedResult.ok === false && unmatchedResult.reason === "row-not-found",
+    "compose unmatched select value did not stop",
+  );
+  assert(
+    unmatchedHost.selectCalls.length === 1 &&
+      unmatchedHost.promptCalls.length === 0 &&
+      unmatchedHost.generateCalls.length === 0,
+    "compose unmatched select value opened prompt or generate",
+  );
+  assert(
+    unmatchedHost.toasts.at(-1)?.variant === "warning" &&
+      /"99"/.test(unmatchedHost.toasts.at(-1)?.message ?? "") &&
+      /does not match any row/.test(unmatchedHost.toasts.at(-1)?.message ?? ""),
+    "compose unmatched select toast did not warn with the value",
+  );
+  assert(unmatchedBefore === unmatchedAfter, "compose unmatched select mutated the board");
+  logJson("COMPOSE_UNMATCHED_JSON", {
+    result: unmatchedResult,
+    selectCalls: unmatchedHost.selectCalls,
+    promptCalls: unmatchedHost.promptCalls,
+    generateCalls: unmatchedHost.generateCalls,
+    toasts: unmatchedHost.toasts,
+    boardUnchanged: unmatchedBefore === unmatchedAfter,
+  });
+
+  const noDialogHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-no-dialog" },
+    42,
+    { select: false, prompt: false },
+  );
+  await composePlugin.setup(noDialogHost.ctx);
+  const noDialogCommand = noDialogHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const noDialogResult = await noDialogCommand.run();
+  assert(
+    noDialogResult.ok === false && noDialogResult.reason === "no-dialog",
+    "compose host without dialogs did not report no-dialog",
+  );
+  assert(
+    noDialogHost.selectCalls.length === 0 &&
+      noDialogHost.promptCalls.length === 0 &&
+      noDialogHost.generateCalls.length === 0,
+    "compose host without dialogs still called dialogs or generate",
+  );
+  assert(
+    noDialogHost.toasts.at(-1)?.variant === "error",
+    "compose host without dialogs toast not error",
+  );
+  logJson("COMPOSE_NODIALOG_JSON", {
+    result: noDialogResult,
+    selectCalls: noDialogHost.selectCalls,
+    promptCalls: noDialogHost.promptCalls,
+    generateCalls: noDialogHost.generateCalls,
+    toasts: noDialogHost.toasts,
   });
 
   const noSessionHost = createHost({ type: "home" });

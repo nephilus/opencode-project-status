@@ -19,6 +19,12 @@ function rowLabel(row) {
   return `#${row.id} ${compactSubject(row.subject)}`;
 }
 
+function describeSelectorValue(value) {
+  if (typeof value === "string") return `"${value}"`;
+  const text = JSON.stringify(value);
+  return text === undefined ? String(value) : text;
+}
+
 /**
  * Resolves a command argument (or prompt fallback text) to a visible row.
  * A numeric value or `#N` matches the row id; other text matches a unique
@@ -52,7 +58,12 @@ async function chooseRow(context, rows, arg) {
   if (argText) {
     const row = matchRowSelector(argText, rows);
     if (!row) {
-      return { status: "error", message: `No project row matches "${argText}".` };
+      return {
+        status: "error",
+        reason: "row-not-found",
+        variant: "warning",
+        message: `No project row matches "${argText}".`,
+      };
     }
     return { status: "selected", row };
   }
@@ -64,25 +75,37 @@ async function chooseRow(context, rows, arg) {
       choice = await dialog.select({
         title: "Project status: compose",
         placeholder: "Select a project row",
-        options: rows.map((row) => ({ value: String(row.id), label: rowLabel(row) })),
+        options: rows.map((row) => ({ value: String(row.id), title: rowLabel(row) })),
       });
     } catch (error) {
-      return { status: "error", message: error?.message ?? String(error) };
+      return {
+        status: "error",
+        reason: "select-error",
+        variant: "error",
+        message: error?.message ?? String(error),
+      };
     }
-    if (choice === undefined || choice === null || choice === "") {
+    if (choice === undefined || choice === null) {
       return { status: "cancelled" };
     }
     const rawValue =
       choice && typeof choice === "object"
-        ? choice.value ?? choice.id ?? choice.label
+        ? choice.value ?? choice.id ?? choice.title ?? choice.label
         : choice;
     const value = typeof rawValue === "string" || typeof rawValue === "number"
       ? String(rawValue).replace(/^#/, "").trim()
       : "";
     const row =
-      rows.find((item) => String(item.id) === value) ??
-      matchRowSelector(value, rows);
-    if (!row) return { status: "error", message: "Selected project row was not found." };
+      (value && rows.find((item) => String(item.id) === value)) ||
+      (value ? matchRowSelector(value, rows) : null);
+    if (!row) {
+      return {
+        status: "error",
+        reason: "row-not-found",
+        variant: "warning",
+        message: `Selected project row value ${describeSelectorValue(rawValue)} does not match any row.`,
+      };
+    }
     return { status: "selected", row };
   }
 
@@ -94,20 +117,32 @@ async function chooseRow(context, rows, arg) {
         placeholder: rows.map(rowLabel).join(" | "),
       });
     } catch (error) {
-      return { status: "error", message: error?.message ?? String(error) };
+      return {
+        status: "error",
+        reason: "prompt-error",
+        variant: "error",
+        message: error?.message ?? String(error),
+      };
     }
     if (answer === undefined || answer === null) return { status: "cancelled" };
     const text = String(answer).trim();
     if (!text) return { status: "cancelled" };
     const row = matchRowSelector(text, rows);
     if (!row) {
-      return { status: "error", message: `No project row matches "${text}".` };
+      return {
+        status: "error",
+        reason: "row-not-found",
+        variant: "warning",
+        message: `No project row matches "${text}".`,
+      };
     }
     return { status: "selected", row };
   }
 
   return {
     status: "error",
+    reason: "no-dialog",
+    variant: "error",
     message: "The TUI host does not offer a dialog selection prompt.",
   };
 }
@@ -172,8 +207,8 @@ export async function composeFromProjectStatus(context, options = {}) {
     return { ok: false, reason: "cancelled" };
   }
   if (choice.status !== "selected") {
-    showToast(context, "warning", choice.message);
-    return { ok: false, reason: "row-not-found" };
+    showToast(context, choice.variant ?? "warning", choice.message);
+    return { ok: false, reason: choice.reason ?? "row-not-found" };
   }
   const row = choice.row;
 
