@@ -1,0 +1,8 @@
+700 .
+600 board.js
+600 compose-dialog.js
+600 compose.js
+600 runtime.js
+600 status.js
+600 suggest.js
+600 tui.js

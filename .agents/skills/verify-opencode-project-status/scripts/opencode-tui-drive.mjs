@@ -34,8 +34,8 @@ const {
   COMPOSE_KEYBIND,
   COMPOSE_TITLE,
   KEYBIND,
-  PANEL_NAME,
   PLUGIN_ID,
+  SIDEBAR_SLOT,
   createTuiPlugin,
 } = mod;
 const runtimeMod = await import(pathToFileURL(join(pluginDir, "runtime.js")).href);
@@ -365,6 +365,9 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   const solid = fallbackRuntime.solid;
   const [route, setRoute] = solid.createSignal(initialRoute);
   const [panelState, setPanelState] = solid.createSignal(undefined);
+  const [sidebarVisible, setSidebarVisible] = solid.createSignal(
+    options.sidebarVisible ?? true,
+  );
   const [width, setWidth] = solid.createSignal(initialWidth);
   const slots = [];
   const layers = [];
@@ -595,6 +598,19 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     route,
     setRoute,
     panel: panelState,
+    sidebarVisible,
+    setSidebarVisible,
+    toggleSidebar() {
+      // Host session.sidebar.toggle (<leader>b): an open session panel is
+      // closed and the sidebar restored; otherwise the sidebar toggles
+      // between shown and hidden.
+      if (panelState()) {
+        setPanelState(undefined);
+        setSidebarVisible(true);
+        return;
+      }
+      setSidebarVisible((visible) => !visible);
+    },
     width,
     setWidth,
     theme,
@@ -668,28 +684,14 @@ function dialogEscapeLayer(host) {
   return undefined;
 }
 
-function panelInput(host, overrides = {}) {
+function sidebarInput(host, overrides = {}) {
   return {
-    get name() {
-      return overrides.name ?? host.panel()?.name ?? PANEL_NAME;
-    },
     get sessionID() {
-      return overrides.sessionID ?? host.panel()?.sessionID ?? "";
+      return overrides.sessionID ?? host.route()?.sessionID ?? "";
     },
     get width() {
       return overrides.width ?? host.width();
     },
-    get presentation() {
-      return "panel";
-    },
-    get focused() {
-      return false;
-    },
-    focus() {},
-    close() {
-      host.ctx.ui.panel.close();
-    },
-    toggleFullscreen() {},
   };
 }
 
@@ -736,8 +738,9 @@ function collectColors(node, out = []) {
   return out;
 }
 
-function renderPanel(host, input) {
-  return slotFor(host, "session.panel").render(input);
+function renderSidebar(host, input) {
+  assert(host.sidebarVisible(), "host sidebar is hidden");
+  return slotFor(host, SIDEBAR_SLOT).render(input);
 }
 
 function waitFor(predicate, timeoutMs = 3000) {
@@ -854,26 +857,62 @@ try {
   assert(command.bind === KEYBIND && command.palette === true, "keymap binding mismatch");
 
   mountApp(host);
-  assert(host.panel() === undefined, "panel must not open on home route");
-  logLine(`AUTO_OPEN_HOME=${JSON.stringify(host.panel())}`);
+  assert(host.panel() === undefined, "plugin must not open a session panel");
+  assert(host.openCalls.length === 0, "plugin must not call ui.panel.open");
+  const homeLines = collectText(renderSidebar(host, sidebarInput(host)));
+  assert(homeLines.length === 0, "board must not render without a session route");
+  logLine(`AUTO_OPEN_HOME=${JSON.stringify(homeLines)}`);
 
   host.setRoute({ type: "session", sessionID: "verify-session-1" });
-  assert(host.panel()?.name === PANEL_NAME, "panel did not auto-open on session route");
-  assert(host.panel()?.sessionID === "verify-session-1", "panel sessionID mismatch");
-  logLine(`PANEL_OPEN name=${host.panel().name} session=${host.panel().sessionID}`);
+  assert(host.panel() === undefined, "plugin must not open a session panel on session route");
+  const autoShown = collectText(renderSidebar(host, sidebarInput(host)));
+  assert(autoShown[0] === "Project status · 9", "board did not auto-show in sidebar content");
+  logLine("SIDEBAR_AUTO_SHOW header=\"Project status · 9\" session=verify-session-1");
 
+  // Host <leader>b hides the whole default sidebar, and showing it again
+  // brings the project board back.
+  host.toggleSidebar();
+  assert(host.sidebarVisible() === false, "host sidebar toggle did not hide sidebar");
+  logLine("HOST_SIDEBAR_OFF=hidden");
+  host.toggleSidebar();
+  assert(host.sidebarVisible() === true, "host sidebar toggle did not show sidebar");
+  const hostRestored = collectText(renderSidebar(host, sidebarInput(host)));
+  assert(
+    JSON.stringify(hostRestored) === JSON.stringify(autoShown),
+    "host sidebar show did not restore the project board",
+  );
+  logLine("HOST_SIDEBAR_ON=restored");
+
+  // <leader>d hides the project board within the sidebar and brings it back.
   command.run();
-  assert(host.panel() === undefined, "toggle did not close panel");
+  assert(
+    collectText(renderSidebar(host, sidebarInput(host))).length === 0,
+    "toggle did not hide project board",
+  );
   logLine("TOGGLE_CLOSE=closed");
   command.run();
-  assert(host.panel()?.sessionID === "verify-session-1", "toggle did not reopen panel");
+  const toggleRestored = collectText(renderSidebar(host, sidebarInput(host)));
+  assert(
+    JSON.stringify(toggleRestored) === JSON.stringify(autoShown),
+    "toggle did not restore project board",
+  );
   logLine("TOGGLE_OPEN=open");
 
+  // A route change auto-shows the board again even after it was toggled off.
+  command.run();
+  assert(
+    collectText(renderSidebar(host, sidebarInput(host))).length === 0,
+    "toggle did not hide board before route change",
+  );
   host.setRoute({ type: "session", sessionID: "verify-session-2" });
-  assert(host.panel()?.sessionID === "verify-session-2", "route change did not reopen panel");
-  logLine(`ROUTE_PANEL_SESSION=${host.panel().sessionID}`);
+  const routeShown = collectText(renderSidebar(host, sidebarInput(host)));
+  assert(
+    JSON.stringify(routeShown) === JSON.stringify(autoShown),
+    "route change did not auto-show project board",
+  );
+  logLine("ROUTE_SIDEBAR_SESSION=verify-session-2");
 
-  const root = renderPanel(host, panelInput(host));
+  const root = renderSidebar(host, sidebarInput(host));
   const wideLines = collectText(root);
   logJson("PANEL_TEXT_JSON", wideLines);
   logLine("PANEL_RENDER_BEGIN width=42");
@@ -1042,7 +1081,7 @@ try {
     { theme: undefined },
   );
   await noThemePlugin.setup(noThemeHost.ctx);
-  const noThemeRoot = renderPanel(noThemeHost, panelInput(noThemeHost));
+  const noThemeRoot = renderSidebar(noThemeHost, sidebarInput(noThemeHost));
   const noThemeLines = collectText(noThemeRoot);
   logJson("MISSING_THEME_TEXT_JSON", noThemeLines);
   assert(
@@ -1060,15 +1099,11 @@ try {
   );
   logLine("MISSING_THEME_OK=true");
 
-  const otherPanelText = collectText(
-    slotFor(host, "session.panel").render({
-      name: "someone-else.panel",
-      sessionID: "verify-session-2",
-      width: 42,
-    }),
+  const noSessionText = collectText(
+    renderSidebar(host, { sessionID: "", width: 42 }),
   );
-  logJson("OTHER_PANEL_TEXT_JSON", otherPanelText);
-  assert(otherPanelText.length === 0, "plugin rendered inside another plugin's panel");
+  logJson("NO_SESSION_TEXT_JSON", noSessionText);
+  assert(noSessionText.length === 0, "board rendered without a session id");
 
   // Missing board.
   const missingPath = join(workDir, "missing-board.json");
@@ -1078,7 +1113,7 @@ try {
   });
   const missingHost = createHost({ type: "session", sessionID: "verify-session-missing" });
   await missingPlugin.setup(missingHost.ctx);
-  const missingText = collectText(renderPanel(missingHost, panelInput(missingHost)));
+  const missingText = collectText(renderSidebar(missingHost, sidebarInput(missingHost)));
   logJson("MISSING_TEXT_JSON", missingText);
   const expectedMissing = [
     "Project status · 0",
@@ -1100,7 +1135,7 @@ try {
   });
   const malformedHost = createHost({ type: "session", sessionID: "verify-session-malformed" });
   await malformedPlugin.setup(malformedHost.ctx);
-  const malformedText = collectText(renderPanel(malformedHost, panelInput(malformedHost)));
+  const malformedText = collectText(renderSidebar(malformedHost, sidebarInput(malformedHost)));
   logJson("MALFORMED_TEXT_JSON", malformedText);
   assert(
     JSON.stringify(malformedText) ===
@@ -1123,7 +1158,7 @@ try {
   });
   const refreshHost = createHost({ type: "session", sessionID: "verify-session-refresh" });
   await refreshPlugin.setup(refreshHost.ctx);
-  const refreshRoot = renderPanel(refreshHost, panelInput(refreshHost));
+  const refreshRoot = renderSidebar(refreshHost, sidebarInput(refreshHost));
   const refreshBefore = collectText(refreshRoot);
   logJson("REFRESH_BEFORE_JSON", refreshBefore);
   seedBoard(refreshPath, [
@@ -1157,13 +1192,12 @@ try {
   await sessionPlugin.setup(sessionHost.ctx);
   const [sessionID, setSessionID] = fallbackRuntime.solid.createSignal("verify-session-one");
   const sessionInput = {
-    name: PANEL_NAME,
     get sessionID() {
       return sessionID();
     },
     width: 42,
   };
-  const sessionRoot = renderPanel(sessionHost, sessionInput);
+  const sessionRoot = renderSidebar(sessionHost, sessionInput);
   const sessionBefore = collectText(sessionRoot);
   logJson("SESSION_REFRESH_BEFORE_JSON", sessionBefore);
   seedBoard(sessionPath, [{ id: 1, subject: "session: after", status: "pending" }]);
@@ -1224,6 +1258,9 @@ try {
     { selectAnswers: ["2"], promptAnswers: ["finish the beta port"] },
   );
   await composePlugin.setup(composeHost.ctx);
+  composeHost.toggleSidebar();
+  assert(composeHost.sidebarVisible() === false, "compose host sidebar should be hidden");
+  logLine("COMPOSE_WITH_SIDEBAR_HIDDEN=true");
   const compose = composeHost.layers[0]().commands.find(
     (item) => item.id === COMPOSE_COMMAND_ID,
   );

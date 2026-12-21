@@ -1,0 +1,26 @@
+A/B before/after: new sidebar-integration fake-host drive against OLD origin/main plugin
+old_commit=c7eef88cb33c1b4a602e1cdca750f9030d935716
+command=OPENCODE_TUI_PLUGIN_PATH=/tmp/ab-sidebar-target/plugins/opencode-project-status/tui.js OMP_PROJECT_STATUS_BOARD=/tmp/ab-sidebar-state/board.json node .agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs
+old_drive_exit=1
+PLUGIN_ID opencode-project-status
+SLOTS append=app,append=session.panel
+KEYMAP mode=global command=opencode-project-status.toggle bind=<leader>d palette=true
+opencode-tui-drive.mjs failed: Error: missing undefined slot claim
+    at assert (file:///home/donomarchym/Work/opencode-project-status/.agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs:16:25)
+    at slotFor (file:///home/donomarchym/Work/opencode-project-status/.agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs:622:3)
+    at renderSidebar (file:///home/donomarchym/Work/opencode-project-status/.agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs:743:10)
+    at file:///home/donomarchym/Work/opencode-project-status/.agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs:862:33
+---
+A/B before/after: new sidebar-integration fake-host drive against NEW plugin (installed temp copy)
+command=bash .agents/skills/verify-opencode-project-status/scripts/verify.sh drive opencode-tui
+new_drive_exit=0 (see verify/opencode-tui-drive.log)
+SLOTS append=app,append=sidebar.content
+AUTO_OPEN_HOME=[]
+SIDEBAR_AUTO_SHOW header="Project status · 9" session=verify-session-1
+HOST_SIDEBAR_OFF=hidden
+HOST_SIDEBAR_ON=restored
+TOGGLE_CLOSE=closed
+TOGGLE_OPEN=open
+ROUTE_SIDEBAR_SESSION=verify-session-2
+COMPOSE_WITH_SIDEBAR_HIDDEN=true
+DRIVE_OK

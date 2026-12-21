@@ -10,9 +10,10 @@ import {
   COMPOSE_KEYBIND,
   COMPOSE_TITLE,
   KEYBIND,
-  PANEL_NAME,
   PLUGIN_ID,
+  SIDEBAR_SLOT,
   createTuiPlugin,
+  toggleProjectStatusBoard,
   toggleProjectStatusPanel,
 } from "../opencode/tui/plugin.js";
 import { buildComposePrompt } from "../opencode/tui/compose.js";
@@ -362,6 +363,9 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
   const solid = fallbackRuntime.solid;
   const [route, setRoute] = solid.createSignal(initialRoute);
   const [panel, setPanel] = solid.createSignal(undefined);
+  const [sidebarVisible, setSidebarVisible] = solid.createSignal(
+    options.sidebarVisible ?? true,
+  );
   const [width, setWidth] = solid.createSignal(42);
   const slots = [];
   const layers = [];
@@ -541,6 +545,19 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
     setRoute,
     panel,
     setPanel,
+    sidebarVisible,
+    setSidebarVisible,
+    toggleSidebar() {
+      // Host session.sidebar.toggle (<leader>b): an open session panel is
+      // closed and the sidebar restored; otherwise the sidebar toggles
+      // between shown and hidden.
+      if (panel()) {
+        setPanel(undefined);
+        setSidebarVisible(true);
+        return;
+      }
+      setSidebarVisible((visible) => !visible);
+    },
     width,
     setWidth,
     dialogState,
@@ -619,8 +636,8 @@ function stripRowPrefix(lines) {
   return lines.map((line) => line.slice(2)).join(" ");
 }
 
-function panelSlot(host) {
-  return host.slots.find((claim) => claim.append === "session.panel");
+function sidebarSlot(host) {
+  return host.slots.find((claim) => claim.append === SIDEBAR_SLOT);
 }
 
 function appSlot(host) {
@@ -665,8 +682,9 @@ function composeCommand(host) {
   return layer.commands.find((item) => item.id === COMPOSE_COMMAND_ID);
 }
 
-function renderPanel(host, panelInput) {
-  return panelSlot(host).render(panelInput);
+function renderSidebar(host, sidebarInput) {
+  assert.ok(host.sidebarVisible(), "host sidebar must be visible to render");
+  return sidebarSlot(host).render(sidebarInput);
 }
 
 function waitFor(predicate, timeoutMs = 2500) {
@@ -700,9 +718,12 @@ function seedBoard(path, rows, nextId = rows.length + 1) {
   });
 }
 
-test("TUI plugin registers real session.panel/app slots and keymap toggle, auto-opens on session routes", async () => {
+test("TUI plugin registers sidebar.content/app slots and keymap toggle, auto-shows on session routes, and host sidebar toggle restores the board", async () => {
   const { tmp, env } = tempEnv();
   try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: pending", status: "pending" },
+    ]);
     const plugin = createTuiPlugin({ env, watch: false });
     assert.equal(plugin.id, PLUGIN_ID);
     assert.equal(PLUGIN_ID, "opencode-project-status");
@@ -713,15 +734,16 @@ test("TUI plugin registers real session.panel/app slots and keymap toggle, auto-
 
     assert.deepEqual(
       host.slots.map((claim) => claim.append).sort(),
-      ["app", "session.panel"],
+      ["app", "sidebar.content"],
     );
+    assert.equal(host.slots.some((claim) => claim.append === "session.panel"), false);
     assert.equal(host.layers.length, 1);
     const layer = host.layers[0]();
     assert.equal(layer.mode, "global");
     assert.equal(layer.commands.length, 2);
     const command = layer.commands.find((item) => item.id === COMMAND_ID);
     assert.ok(command);
-    assert.equal(command.title, "Toggle project status panel");
+    assert.equal(command.title, "Toggle project status board");
     assert.equal(command.group, "Project");
     assert.equal(command.bind, KEYBIND);
     assert.equal(command.palette, true);
@@ -743,29 +765,50 @@ test("TUI plugin registers real session.panel/app slots and keymap toggle, auto-
 
     // Toggle on a non-session route is safe and explains itself.
     command.run();
-    assert.equal(host.panel(), undefined);
     assert.match(host.toasts[0].message, /Open a session/);
 
-    // Entering a session route auto-opens the session panel contribution.
+    // Entering a session route auto-shows the board in the default sidebar
+    // content slot without opening a custom session.panel.
     host.setRoute({ type: "session", sessionID: "ses-one" });
-    assert.equal(host.panel().name, PANEL_NAME);
-    assert.equal(host.panel().sessionID, "ses-one");
-
-    // Toggle closes the current panel; it stays closed until the route changes or toggled again.
-    command.run();
     assert.equal(host.panel(), undefined);
-    command.run();
-    assert.equal(host.panel().name, PANEL_NAME);
-    assert.equal(host.panel().sessionID, "ses-one");
+    const sidebarInput = {
+      get sessionID() {
+        return host.route().sessionID;
+      },
+    };
+    const autoShown = collectText(renderSidebar(host, sidebarInput));
+    assert.equal(autoShown[0], "Project status · 1");
+    assert.ok(autoShown.includes("! alpha: pending"));
 
-    // Moving to another session auto-opens the panel for that session.
+    // <leader>d hides the project board, and pressing it again brings it back.
+    command.run();
+    assert.deepEqual(collectText(renderSidebar(host, sidebarInput)), []);
+    assert.equal(host.sidebarVisible(), true);
+    command.run();
+    assert.deepEqual(collectText(renderSidebar(host, sidebarInput)), autoShown);
+
+    // Host <leader>b hides the whole default sidebar and showing it again
+    // restores the project board content.
+    host.toggleSidebar();
+    assert.equal(host.sidebarVisible(), false);
+    host.toggleSidebar();
+    assert.equal(host.sidebarVisible(), true);
+    assert.deepEqual(collectText(renderSidebar(host, sidebarInput)), autoShown);
+
+    // Moving to another session auto-shows the board again even after it was
+    // toggled off on the previous route.
+    command.run();
+    assert.deepEqual(collectText(renderSidebar(host, sidebarInput)), []);
     host.setRoute({ type: "session", sessionID: "ses-two" });
-    assert.equal(host.panel().name, PANEL_NAME);
-    assert.equal(host.panel().sessionID, "ses-two");
+    const nextRoute = collectText(renderSidebar(host, sidebarInput));
+    assert.equal(nextRoute[0], "Project status · 1");
+    assert.ok(nextRoute.includes("! alpha: pending"));
 
-    // The exported helper matches the command behavior.
-    toggleProjectStatusPanel(host.ctx);
-    assert.equal(host.panel(), undefined);
+    // The exported helpers match the command behavior.
+    assert.equal(toggleProjectStatusBoard(host.ctx), true);
+    assert.deepEqual(collectText(renderSidebar(host, sidebarInput)), []);
+    assert.equal(toggleProjectStatusPanel(host.ctx), true);
+    assert.deepEqual(collectText(renderSidebar(host, sidebarInput)), nextRoute);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -785,14 +828,15 @@ test("TUI panel renders visible rows in board order with wrapping, blank blocks,
     const host = fakeTuiHost({ type: "session", sessionID: "ses-one" });
     await plugin.setup(host.ctx);
 
-    const panelInput = {
-      name: PANEL_NAME,
-      sessionID: "ses-one",
+    const sidebarInput = {
+      get sessionID() {
+        return "ses-one";
+      },
       get width() {
         return host.width();
       },
     };
-    const root = renderPanel(host, panelInput);
+    const root = renderSidebar(host, sidebarInput);
     const wide = collectText(root);
     assert.deepEqual(wide, [
       "Project status · 3",
@@ -854,18 +898,15 @@ test("TUI panel renders visible rows in board order with wrapping, blank blocks,
     host.setWidth(42);
     assert.deepEqual(collectText(root), wide);
 
-    // A non-matching panel name renders nothing (other plugins' panels coexist).
-    const otherPanel = {
-      name: "someone-else.panel",
-      sessionID: "ses-one",
-      width: 42,
-    };
-    assert.deepEqual(collectText(renderPanel(host, otherPanel)), []);
+    // No active session id renders nothing.
+    assert.deepEqual(
+      collectText(renderSidebar(host, { sessionID: "", width: 42 })),
+      [],
+    );
 
     // Missing board.
     rmSync(env.OMP_PROJECT_STATUS_BOARD, { force: true });
-    const missingRoot = renderPanel(host, {
-      name: PANEL_NAME,
+    const missingRoot = renderSidebar(host, {
       sessionID: "ses-one",
       width: 42,
     });
@@ -878,8 +919,7 @@ test("TUI panel renders visible rows in board order with wrapping, blank blocks,
 
     // Malformed board is safe and reports unavailable without throwing.
     writeFileSync(env.OMP_PROJECT_STATUS_BOARD, "{bad");
-    const malformedRoot = renderPanel(host, {
-      name: PANEL_NAME,
+    const malformedRoot = renderSidebar(host, {
       sessionID: "ses-one",
       width: 42,
     });
@@ -911,14 +951,15 @@ test("TUI panel wraps long subjects and unbreakable tokens into readable blocks 
     const plugin = createTuiPlugin({ env, watch: false });
     const host = fakeTuiHost({ type: "session", sessionID: "ses-wrap" });
     await plugin.setup(host.ctx);
-    const panelInput = {
-      name: PANEL_NAME,
-      sessionID: "ses-wrap",
+    const sidebarInput = {
+      get sessionID() {
+        return "ses-wrap";
+      },
       get width() {
         return host.width();
       },
     };
-    const root = renderPanel(host, panelInput);
+    const root = renderSidebar(host, sidebarInput);
     const wide = collectText(root);
     assert.deepEqual(wide, [
       "Project status · 3",
@@ -1001,8 +1042,7 @@ test("TUI panel refreshes on board file changes and on session route/session cha
     const watchedPlugin = createTuiPlugin({ env, pollIntervalMs: 25 });
     const watchedHost = fakeTuiHost({ type: "session", sessionID: "ses-one" });
     await watchedPlugin.setup(watchedHost.ctx);
-    const watchedRoot = renderPanel(watchedHost, {
-      name: PANEL_NAME,
+    const watchedRoot = renderSidebar(watchedHost, {
       sessionID: "ses-one",
       width: 42,
     });
@@ -1036,8 +1076,7 @@ test("TUI panel refreshes on board file changes and on session route/session cha
     const sessionHost = fakeTuiHost({ type: "session", sessionID: "ses-one" });
     await sessionPlugin.setup(sessionHost.ctx);
     const [sessionID, setSessionID] = fallbackRuntime.solid.createSignal("ses-one");
-    const sessionRoot = renderPanel(sessionHost, {
-      name: PANEL_NAME,
+    const sessionRoot = renderSidebar(sessionHost, {
       get sessionID() {
         return sessionID();
       },
@@ -1084,8 +1123,7 @@ test("TUI panel renders real JSX tree styling from host theme tokens for header,
     const plugin = createTuiPlugin({ env, watch: false });
     const host = fakeTuiHost({ type: "session", sessionID: "ses-style" });
     await plugin.setup(host.ctx);
-    const root = renderPanel(host, {
-      name: PANEL_NAME,
+    const root = renderSidebar(host, {
       sessionID: "ses-style",
       width: 42,
     });
@@ -1162,8 +1200,7 @@ test("TUI panel falls back to readable unstyled host defaults when theme tokens 
       const plugin = createTuiPlugin({ env, watch: false });
       const host = fakeTuiHost({ type: "session", sessionID: "ses-fallback" }, { theme });
       await plugin.setup(host.ctx);
-      const root = renderPanel(host, {
-        name: PANEL_NAME,
+      const root = renderSidebar(host, {
         sessionID: "ses-fallback",
         width: 42,
       });

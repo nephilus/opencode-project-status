@@ -23,10 +23,12 @@ export {
 } from "./compose.js";
 
 export const PLUGIN_ID = "opencode-project-status";
-export const PANEL_NAME = "opencode-project-status.board";
+export const SIDEBAR_SLOT = "sidebar.content";
 export const COMMAND_ID = "opencode-project-status.toggle";
 export const KEYBIND = "<leader>d";
 export const PANEL_HEADER = PANEL_TITLE;
+
+const boardStates = new WeakMap();
 
 function readPalette(context) {
   try {
@@ -70,31 +72,32 @@ function renderSegments(segments, palette, tone, jsx) {
   });
 }
 
-function notifyPanelUnavailable(context) {
+function notifyBoardUnavailable(context) {
   try {
     context.ui?.toast?.show?.({
       title: "Project status",
-      message: "Open a session to toggle the project status panel.",
+      message: "Open a session to toggle the project status board.",
       variant: "info",
     });
   } catch {}
 }
 
-export function toggleProjectStatusPanel(context) {
+export function toggleProjectStatusBoard(context) {
   const route = context.ui.router.current();
   if (!route || route.type !== "session" || !route.sessionID) {
-    notifyPanelUnavailable(context);
-    return;
+    notifyBoardUnavailable(context);
+    return false;
   }
-  const panelApi = context.ui.panel;
-  const current = typeof panelApi?.current === "function" ? panelApi.current() : undefined;
-  if (current && current.name === PANEL_NAME && current.sessionID === route.sessionID) {
-    panelApi.close();
-    return;
+  const state = boardStates.get(context);
+  if (!state) {
+    notifyBoardUnavailable(context);
+    return false;
   }
-  const opened = typeof panelApi?.open === "function" ? panelApi.open(PANEL_NAME) : false;
-  if (!opened) notifyPanelUnavailable(context);
+  state.setCollapsed((collapsed) => !collapsed);
+  return true;
 }
+
+export const toggleProjectStatusPanel = toggleProjectStatusBoard;
 
 export function createTuiPlugin(options = {}) {
   const watchEnabled = options.watch !== false;
@@ -112,8 +115,10 @@ export function createTuiPlugin(options = {}) {
       const { jsx } = runtime.jsx;
       const env = configuredEnv ?? process.env;
       const readOptions = () => ({ env, cwd, boardPath: explicitBoardPath });
+      const [collapsed, setCollapsed] = createSignal(false);
+      boardStates.set(context, { setCollapsed });
 
-      function ProjectStatusPanel(props) {
+      function ProjectStatusBoard(props) {
         const [snapshot, setSnapshot] = createSignal(readStatusSnapshot(readOptions()));
 
         const refresh = () => {
@@ -123,7 +128,7 @@ export function createTuiPlugin(options = {}) {
 
         // Route/session changes must re-read the board even when no file event fired.
         createEffect(() => {
-          const sessionID = props.panel.sessionID;
+          const sessionID = props.sessionID;
           if (sessionID !== undefined) refresh();
         });
 
@@ -146,10 +151,9 @@ export function createTuiPlugin(options = {}) {
           paddingLeft: 1,
           paddingRight: 1,
           get children() {
-            if (!props.panel || props.panel.name !== PANEL_NAME) return null;
+            if (!props.sessionID || collapsed()) return null;
             const current = snapshot();
-            const width =
-              typeof props.panel.width === "number" ? props.panel.width : undefined;
+            const width = typeof props.width === "number" ? props.width : undefined;
             const model = buildPanelModel(current, width);
             const palette = readPalette(context);
             const lines = [
@@ -197,23 +201,29 @@ export function createTuiPlugin(options = {}) {
       }
 
       function ProjectStatusApp() {
-        // Auto-open the board panel on entering/refreshing a session route.
-        // Only route.current() is tracked here: manually closing the panel must
-        // not immediately retrigger this effect for the same route.
+        // Auto-show the board on entering/refreshing a session route. Only
+        // route.current() is tracked here: toggling the board off on the same
+        // route must not immediately retrigger this effect.
         createEffect(() => {
           const route = context.ui.router.current();
           if (route && route.type === "session" && route.sessionID) {
-            if (context.ui.panel && typeof context.ui.panel.open === "function") {
-              context.ui.panel.open(PANEL_NAME);
-            }
+            setCollapsed(false);
           }
         });
         return null;
       }
 
       context.ui.slot({
-        append: "session.panel",
-        render: (panel) => jsx(ProjectStatusPanel, { panel }),
+        append: SIDEBAR_SLOT,
+        render: (input = {}) =>
+          jsx(ProjectStatusBoard, {
+            get sessionID() {
+              return input.sessionID;
+            },
+            get width() {
+              return input.width;
+            },
+          }),
       });
 
       context.ui.slot({
@@ -226,12 +236,12 @@ export function createTuiPlugin(options = {}) {
         commands: [
           {
             id: COMMAND_ID,
-            title: "Toggle project status panel",
+            title: "Toggle project status board",
             group: "Project",
             palette: true,
             bind: KEYBIND,
             run() {
-              toggleProjectStatusPanel(context);
+              return toggleProjectStatusBoard(context);
             },
           },
           {
