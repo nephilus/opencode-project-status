@@ -69,7 +69,7 @@ test("TUI installer copies its own plugin directory into temp HOME, is idempoten
     const env = envFor(paths);
     const opencodeDir = join(paths.config, "opencode");
     const pluginDir = join(opencodeDir, "plugins", "opencode-project-status");
-    const expectedFiles = ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"];
+    const expectedFiles = ["board.js", "compose.js", "runtime.js", "status.js", "suggest.js", "tui.js"];
 
     const first = runInstaller(["install", "--target-home", paths.home], env);
     assert.equal(first.status, 0, first.stderr);
@@ -105,6 +105,10 @@ test("TUI installer copies its own plugin directory into temp HOME, is idempoten
     assert.equal(
       readFileSync(join(pluginDir, "runtime.js"), "utf8"),
       readFileSync(join(root, "opencode", "tui", "runtime.js"), "utf8"),
+    );
+    assert.equal(
+      readFileSync(join(pluginDir, "suggest.js"), "utf8"),
+      readFileSync(join(root, "opencode", "tui", "suggest.js"), "utf8"),
     );
 
     const snapshot = listFiles(opencodeDir);
@@ -155,7 +159,7 @@ test("TUI uninstall removes only its own files and leaves server plugin, unrelat
 
     const uninstall = runInstaller(["uninstall", "--target-home", paths.home], env);
     assert.equal(uninstall.status, 0, uninstall.stderr);
-    for (const name of ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"]) {
+    for (const name of ["board.js", "compose.js", "runtime.js", "status.js", "suggest.js", "tui.js"]) {
       assert.match(uninstall.stdout, new RegExp(`removed .*plugins/opencode-project-status/${name.replace(".", "\\.")}`));
       assert.equal(existsSync(join(pluginDir, name)), false);
     }
@@ -169,7 +173,7 @@ test("TUI uninstall removes only its own files and leaves server plugin, unrelat
     rmSync(unrelatedInsidePluginDir);
     const uninstallEmpty = runInstaller(["uninstall", "--target-home", paths.home], env);
     assert.equal(uninstallEmpty.status, 0, uninstallEmpty.stderr);
-    for (const name of ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"]) {
+    for (const name of ["board.js", "compose.js", "runtime.js", "status.js", "suggest.js", "tui.js"]) {
       assert.match(uninstallEmpty.stdout, new RegExp(`absent .*plugins/opencode-project-status/${name.replace(".", "\\.")}`));
     }
     assert.equal(existsSync(pluginDir), false);

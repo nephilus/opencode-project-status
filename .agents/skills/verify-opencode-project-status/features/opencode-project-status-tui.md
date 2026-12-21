@@ -1,9 +1,10 @@
 # OpenCode TUI project-status panel (`opencode-project-status`)
 
-`opencode/tui/{plugin.js,status.js,compose.js,runtime.js}` is an OpenCode V2
-**TUI** plugin that shows ongoing project rows from the shared board in the
-right session pane and provides a separate keyboard composer dialog for
-dispatching a chosen row plus typed input to the active session. `opencode/install-tui.mjs` installs it as its own
+`opencode/tui/{plugin.js,status.js,compose.js,suggest.js,runtime.js}` is an
+OpenCode V2 **TUI** plugin that shows ongoing project rows from the shared board
+in the right session pane, provides a separate keyboard composer dialog for
+dispatching a chosen row plus typed input to the active session, and offers
+session-model prompt suggestions while typing in that dialog. `opencode/install-tui.mjs` installs it as its own
 directory, separate from the server board plugin (`opencode/plugin.js` +
 `opencode/install.mjs`, `omp-project-status`), and this feature drives the
 installed copy through a fake TUI host in isolated temp HOME/XDG state.
@@ -82,7 +83,9 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   work finishes. On success it writes only
   `metadata.lastDispatch = { at, sessionID }` on the chosen row via
   `writeBoard` (subject, status, description, owner, other metadata keys, and
-  every other row preserved; atomic `0600` board write). Success toast includes
+  every other row preserved; atomic `0600` board write). The suggestion
+  controller starts right before the compose input dialog and stops in a
+  `finally` (including cancel and dialog errors). Success toast includes
   the row id. Cancel at the row select or input prompt shows an info "Compose
   cancelled." toast and does not call `session.prompt`; empty input shows an
   info "Nothing to send." toast; an unmatched select value (including an
@@ -93,13 +96,48 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   unavailable." toast and never falls back to `session.generate`; a
   `session.prompt` error shows an error toast and leaves the board unchanged;
   unknown row argument shows a warning toast and no send.
+- `opencode-tui.suggest` — compose-dialog prompt autosuggestions owned by
+  this repo as a thin layer (`suggest.js`) using the session's current model,
+  not a vendored upstream plugin. Right before the compose input
+  `ui.dialog.prompt`, a controller polls `renderer.currentFocusedEditor` every
+  80 ms and tracks `plainText`; after `autocompleteDelay` (default 600 ms,
+  numeric `context.options.autocompleteDelay` honored) of idle time on a draft
+  of at least 3 non-whitespace characters it builds a prompt with the row
+  subject/status/description plus the draft and calls
+  `client.experimental.generate.text({ prompt, model }, { signal })` where
+  `model` comes from `ui.model.current()` as
+  `{ providerID, id: modelID, variant? }` (missing model skips silently).
+  Requests use a per-call `AbortController`; a keystroke aborts and reschedules,
+  and stale replies are dropped unless the draft still matches. Replies parse to
+  a single-line suffix (first non-empty line, wrapping quotes/backticks
+  stripped, must start with the draft or become a continuation-only suffix with
+  a joining space, bounded to 240 chars, repeated-draft/empty/`NONE` rejected).
+  Ghost text renders at
+  `x = editor.x + visualCursor.visualCol`, `y = editor.y + visualCursor.visualRow`,
+  clipped to `editor.x + editor.width - x` through a lazily registered `app`
+  slot overlay built from the host runtime modules
+  `opentui:runtime-module:%40opentui%2Fsolid` (`createElement`,
+  `createComponent`) and `opentui:runtime-module:solid-js` (`createSignal`,
+  `Show`) loaded by dynamic `import()` in a try/catch (import failure leaves
+  suggestions off and never throws out of compose); tests inject
+  `context.suggestionRuntime` with no `opentui:` imports in Node. A lazily
+  registered modal keymap layer (priority 10) is enabled only while a compose
+  dialog is open and a suggestion is visible: `tab` accepts all
+  (`setText(draft + rest)`, `gotoBufferEnd`), `alt+right,alt+f,ctrl+right`
+  accepts the next word plus trailing space and re-renders the remainder,
+  `escape` dismisses the suggestion and returns handled while the dialog stays
+  open; with no visible suggestion the layer is disabled so `Esc` still
+  cancels the dialog and `Enter` is untouched. `stop()` clears timers, aborts
+  the request, hides the overlay, and disables the layer; slot/layer
+  registration is reused across composes.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
   explicit `--target-home` or `--config-dir`; `--target-home` resolves
   `$XDG_CONFIG_HOME/opencode` when set, else `<target-home>/.config/opencode`.
   It writes
-  `plugins/opencode-project-status/{board.js,status.js,compose.js,runtime.js,tui.js}`
+  `plugins/opencode-project-status/{board.js,status.js,compose.js,suggest.js,runtime.js,tui.js}`
   atomically as `0600` files in a `0700` directory and rewrites `status.js` and
-  `compose.js` source imports from `../../src/board.js` to `./board.js`. Reinstall reports
+  `compose.js` source imports from `../../src/board.js` to `./board.js`
+  (`suggest.js` is copied unchanged). Reinstall reports
   `unchanged`; foreign/modified files are refused. Uninstall removes only
   matching own files and empty directories it leaves, reports `absent` on
   rerun, and leaves server plugin/helper files, unrelated plugin directories,
@@ -163,15 +201,20 @@ then:
    subject/status/description/blank/input, `metadata.lastDispatch` update
    preserving fields, cancel/empty/unmatched-value warning/no-dialog error/
    unknown/non-session/session.prompt-error/missing-session.prompt behavior),
-   writing board fixtures with the installed `board.js`.
+   plus the compose suggestion journey (`COMPOSE_SUGGEST_REQUEST`,
+   `COMPOSE_SUGGEST_GHOST`, `COMPOSE_SUGGEST_ACCEPT`: request uses the session
+   model with row context and draft, ghost text at the cursor cell, modal layer
+   enabled, Tab accepts into the editor and sends the accepted text through
+   `session.prompt`), writing board fixtures with the installed `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
    sentinels intact, and report `absent` on rerun.
 
 `checks.mjs opencode-tui` asserts step exits, layout/modes/import rewrite for
 `status.js` and `compose.js`, install/idempotence, drive output (registration,
-compose command keymap metadata and compose session.prompt dispatch/cancel/
-non-session/error/missing-prompt/fallback journeys, auto-open/toggle/route, styled header/divider/tone/name/
+compose command keymap metadata, compose session.prompt dispatch/cancel/
+non-session/error/missing-prompt/fallback journeys, compose dialog suggestions
+model/ghost/Tab-accept journey, auto-open/toggle/route, styled header/divider/tone/name/
 detail JSX props and theme colors, filtered/ordered wrapped blocks with blank
 separators and hanging indent, width re-wrap without content loss,
 missing-theme fallback, empty/malformed, watcher/session refresh, board modes),
@@ -189,6 +232,9 @@ and uninstall cleanup/idempotence.
   (`@opencode/plugin/tui` slot/keymap/router/panel context) but is not a live
   OpenCode TUI process. `runtime.js` uses the Node fallback only because
   `solid-js`/`@opentui/solid` host modules are absent outside OpenCode.
+  `suggest.js` dynamically imports the real `opentui:runtime-module:*`
+  specifiers and stays off when they fail; Node tests/drive inject
+  `context.suggestionRuntime` so no `opentui:` import resolves in Node.
 - Live OpenCode TUI runtime loading/render of this plugin, the live compose
   prompt send, and live `~/.config/opencode` apply are owner host steps and
   **NOT VERIFIED** in this sandbox. The owner verifies the live send after

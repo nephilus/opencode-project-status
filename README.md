@@ -124,9 +124,9 @@ unrelated OpenCode files untouched.
 
 ## TUI panel plugin: `opencode-project-status`
 
-`opencode/tui/{plugin.js,status.js,compose.js,runtime.js}` is an OpenCode V2
-TUI plugin installed into its own directory by `opencode/install-tui.mjs` (it
-never touches the server plugin files above). The panel rendering is read-only;
+`opencode/tui/{plugin.js,status.js,compose.js,suggest.js,runtime.js}` is an
+OpenCode V2 TUI plugin installed into its own directory by
+`opencode/install-tui.mjs` (it never touches the server plugin files above). The panel rendering is read-only;
 the separate compose command records `metadata.lastDispatch` on the row after a
 successful dispatch:
 
@@ -138,7 +138,8 @@ node opencode/install-tui.mjs uninstall --target-home <dir>
 
 Installed layout under `<config>/plugins/opencode-project-status/`:
 `tui.js` (default export `{ id: "opencode-project-status", setup(ctx) }`),
-`status.js`, `compose.js`, `runtime.js`, and a copy of canonical `board.js`.
+`status.js`, `compose.js`, `suggest.js`, `runtime.js`, and a copy of canonical
+`board.js`.
 Install is explicit-target only, writes atomic `0600` files in `0700` dirs, is
 idempotent, refuses foreign/modified files, and uninstall removes only its own
 files and empty dirs.
@@ -179,6 +180,22 @@ Behavior:
   missing `session.prompt` shows "The session prompt API is unavailable." as an
   error toast with no fallback to `session.generate`; a `session.prompt` error
   shows an error toast and leaves the board unchanged.
+- **Compose suggestions** — while the compose input dialog is open, the focused
+  dialog textarea is watched for changes; after `autocompleteDelay` (default
+  600 ms) of idle time on a draft of at least 3 non-whitespace characters, the
+  plugin asks the session's current model (`ui.model.current()` mapped to a
+  `{ providerID, id, variant? }` ref) through
+  `client.experimental.generate.text` for a continuation of the draft given the
+  row's subject/status/description. Ghost text renders at the cursor cell via
+  an `app` slot overlay (`opentui:runtime-module:%40opentui%2Fsolid` and
+  `opentui:runtime-module:solid-js` inside OpenCode; suggestions stay off when
+  those host modules are unavailable). `Tab` accepts the whole suggestion,
+  `Alt+→` / `Alt+F` / `Ctrl+→` accepts the next word, and `Esc` dismisses the
+  suggestion without cancelling the dialog. The modal keymap layer is enabled
+  only while a suggestion is visible, so `Tab`/`Esc` keep their normal dialog
+  behavior otherwise; `Enter` is untouched. Aborted/stale replies, short or
+  whitespace drafts, a missing session model, and generation errors stay silent
+  and never block compose.
 - **Rendering** — header `Project status · N` in bold accent, width-matched `─`
   divider in the border color, one blank line, then filtered rows in board
   order as glyph-marked project blocks (`✗` error, `!` warning, `✓` success,

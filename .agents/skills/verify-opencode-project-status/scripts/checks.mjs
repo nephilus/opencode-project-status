@@ -438,7 +438,7 @@ function checkOpencodeTui() {
   const uninstallLog = readText(join(logDir, "opencode-tui-uninstall.log"));
   const uninstallIdemLog = readText(join(logDir, "opencode-tui-uninstall-idempotent.log"));
   const installedFiles = readText(join(logDir, "opencode-tui-installed-files.txt"));
-  const names = ["board.js", "compose.js", "runtime.js", "status.js", "tui.js"];
+  const names = ["board.js", "compose.js", "runtime.js", "status.js", "suggest.js", "tui.js"];
 
   for (const name of [
     "opencode-tui-install",
@@ -802,6 +802,7 @@ function checkOpencodeTui() {
   const composeError = driveJson("COMPOSE_ERROR_JSON");
   const composeFallback = driveJson("COMPOSE_FALLBACK_JSON");
   const composeNoPromptApi = driveJson("COMPOSE_NOPROMPTAPI_JSON");
+  const composeSuggest = driveJson("COMPOSE_SUGGEST_JSON");
   const composeSelectedRow = composeBoard?.rows?.find((row) => row.id === 2);
   const composeAlphaRow = composeBoard?.rows?.find((row) => row.id === 1);
   const composeArgRow = composeArg?.board?.rows?.find((row) => row.id === 1);
@@ -959,6 +960,43 @@ function checkOpencodeTui() {
       composeFallback?.board?.rows?.find((row) => row.id === 1)?.metadata
         ?.lastDispatch?.sessionID === "verify-session-compose-fallback",
     "compose fell back to a validated row-id prompt when dialog.select was unavailable and sent via session.prompt",
+  );
+  check(
+    "opencode-tui.compose.suggestions",
+    composeSuggest?.model?.providerID === "verify-provider" &&
+      composeSuggest?.model?.id === "verify-model" &&
+      composeSuggest?.model?.variant === "fast" &&
+      composeSuggest?.promptHasRowContext === true &&
+      composeSuggest?.promptHasDraft === true &&
+      composeSuggest?.ghost?.text === " port" &&
+      composeSuggest?.ghost?.left === 2 + "finish the beta".length &&
+      composeSuggest?.ghost?.top === 8 &&
+      composeSuggest?.ghost?.fg === "#9398a2" &&
+      composeSuggest?.ghost?.layerEnabled === true &&
+      composeSuggest?.ghost?.mode === "modal" &&
+      composeSuggest?.ghost?.priority === 10 &&
+      composeSuggest?.ghost?.tabBind === "tab" &&
+      composeSuggest?.accepted?.editorText === "finish the beta port" &&
+      composeSuggest?.accepted?.ghostHidden === true &&
+      composeSuggest?.accepted?.layerEnabled === false &&
+      composeSuggest?.result?.ok === true &&
+      composeSuggest?.sessionPromptCalls?.length === 1 &&
+      composeSuggest.sessionPromptCalls[0].delivery === "queue" &&
+      /finish the beta port$/.test(
+        composeSuggest.sessionPromptCalls[0].text ?? "",
+      ) &&
+      composeSuggest?.generateCalls === 0 &&
+      composeSuggest?.experimentalGenerateCalls?.length === 1 &&
+      /^COMPOSE_SUGGEST_REQUEST model=verify-provider\/verify-model variant=fast promptHasRowContext=true promptHasDraft=true$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_SUGGEST_GHOST text=" port" left=17 top=8 fg=#9398a2 layerEnabled=true$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_SUGGEST_ACCEPT text="finish the beta port" ghostHidden=true layerEnabled=false$/m.test(
+        driveLog,
+      ),
+    "compose dialog suggestions requested the session model with row context and draft, rendered ghost text at the cursor via the app overlay and modal layer, accepted Tab into the editor, and sent the accepted text through session.prompt",
   );
   check(
     "opencode-tui.board.modes",

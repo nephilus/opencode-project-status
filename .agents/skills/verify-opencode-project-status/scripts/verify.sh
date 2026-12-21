@@ -84,6 +84,7 @@ doctor_checks() {
     opencode/tui/plugin.js \
     opencode/tui/status.js \
     opencode/tui/compose.js \
+    opencode/tui/suggest.js \
     opencode/tui/runtime.js \
     opencode/install-tui.mjs \
     examples/board.example.json \
@@ -441,7 +442,7 @@ drive_visual() {
 
   - Capture command: \`$CAPTURE_PROOF terminal --input $LOG_DIR/summary.txt --out $VISUAL_DIR/verify-drive.png --title "opencode-project-status verification ($VERIFY_RUN_ID)" --max-lines 500 --width 1180 --font-size 11\`
   - Captured at: $(date -u +%Y-%m-%dT%H:%M:%SZ)
-  - Source text: \`verify/summary.txt\`, assembled from the actual logs in \`verify/\` (the installed OpenCode board plugin exercised through a fake OpenCode V2 host in temp HOME including \`chief.json\` gating and install/uninstall, and the installed OpenCode TUI project-status panel plugin driven through a fake TUI host covering slot/keymap registration, auto-open/toggle, theme-aware header/count/divider, tone glyphs/colors on real JSX props, bold name/muted detail with hanging indent, deleted/archived filtering, word-wrapped project blocks with blank separators, reactive width re-wrap without content loss, missing-theme fallback, missing/malformed boards, reactive file/session refresh, compose dialog select/prompt fallback dispatch with session.prompt({sessionID,text,delivery:"queue"}) and no session.generate fallback plus board metadata.lastDispatch update/cancel/non-session/error/missing-prompt behavior, and install/uninstall idempotence).
+  - Source text: \`verify/summary.txt\`, assembled from the actual logs in \`verify/\` (the installed OpenCode board plugin exercised through a fake OpenCode V2 host in temp HOME including \`chief.json\` gating and install/uninstall, and the installed OpenCode TUI project-status panel plugin driven through a fake TUI host covering slot/keymap registration, auto-open/toggle, theme-aware header/count/divider, tone glyphs/colors on real JSX props, bold name/muted detail with hanging indent, deleted/archived filtering, word-wrapped project blocks with blank separators, reactive width re-wrap without content loss, missing-theme fallback, missing/malformed boards, reactive file/session refresh, compose dialog select/prompt fallback dispatch with session.prompt({sessionID,text,delivery:"queue"}) and no session.generate fallback plus board metadata.lastDispatch update/cancel/non-session/error/missing-prompt behavior, compose dialog prompt autosuggestions using the session model with ghost overlay/Tab accept, and install/uninstall idempotence).
   - Limits: headless fake-host outputs rendered to a terminal-style PNG with at most 500 wrapped lines; not an interactive TUI screenshot or a live OpenCode TUI session. Real \`~/.config/opencode\` apply was not run. The isolated real OpenCode runtime attempt hit the sandbox localhost bind denial recorded in \`verify/opencode-real-runtime-server.log\`; live OpenCode server/TUI runtime loading, the real OpenCode TUI drive, and the live compose prompt send remain NOT VERIFIED (the owner verifies live send after reinstall; this repo covers it through the fake TUI host only).
 EOF
   sed -i "s|${HOME}|<owner-home>|g" "$VISUAL_DIR/index.md"

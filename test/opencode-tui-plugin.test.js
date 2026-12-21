@@ -16,6 +16,13 @@ import {
   toggleProjectStatusPanel,
 } from "../opencode/tui/plugin.js";
 import { buildComposePrompt } from "../opencode/tui/compose.js";
+import {
+  SUGGEST_ACCEPT_COMMAND_ID,
+  SUGGEST_ACCEPT_WORD_COMMAND_ID,
+  SUGGEST_DISMISS_COMMAND_ID,
+  buildSuggestionPrompt,
+  parseCompletion,
+} from "../opencode/tui/suggest.js";
 import { fallbackRuntime } from "../opencode/tui/runtime.js";
 import { contentWidth } from "../opencode/tui/status.js";
 import { readBoard, writeBoard } from "../src/board.js";
@@ -57,6 +64,59 @@ function tempEnv() {
   return { tmp, env };
 }
 
+function createFakeEditor() {
+  return {
+    plainText: "",
+    x: 2,
+    y: 8,
+    width: 36,
+    visualCursor: { visualCol: 0, visualRow: 0 },
+    isDestroyed: false,
+    cursorOffset: 0,
+    setText(text) {
+      this.plainText = String(text);
+      this.cursorOffset = this.plainText.length;
+      this.gotoBufferEnd();
+    },
+    gotoBufferEnd() {
+      const lines = this.plainText.split("\n");
+      const last = lines.at(-1) ?? "";
+      this.visualCursor = { visualCol: last.length, visualRow: lines.length - 1 };
+      this.cursorOffset = this.plainText.length;
+    },
+    getTextRange(start, end) {
+      return this.plainText.slice(Math.max(0, start), Math.max(0, end));
+    },
+  };
+}
+
+function createFakeSuggestionRuntime() {
+  const Show = Symbol("Show");
+  return {
+    Show,
+    createSignal(initial) {
+      let value = initial;
+      return [
+        () => value,
+        (next) => {
+          value = typeof next === "function" ? next(value) : next;
+        },
+      ];
+    },
+    createElement(type, props) {
+      return { type, props };
+    },
+    createComponent(component, props) {
+      if (component === Show) {
+        const when = props.when;
+        if (!when) return null;
+        return props.children(() => props.when);
+      }
+      return typeof component === "function" ? component(props) : null;
+    },
+  };
+}
+
 function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
   const solid = fallbackRuntime.solid;
   const [route, setRoute] = solid.createSignal(initialRoute);
@@ -69,6 +129,10 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
   const selectCalls = [];
   const sessionPromptCalls = [];
   const generateCalls = [];
+  const experimentalGenerateCalls = [];
+  const editor = createFakeEditor();
+  const renderer = { currentFocusedEditor: undefined };
+  let pendingPrompt = null;
   const promptAnswers = Array.isArray(options.promptAnswers)
     ? [...options.promptAnswers]
     : [];
@@ -79,6 +143,14 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
   if (options.prompt !== false) {
     dialog.prompt = async (args) => {
       promptCalls.push(args);
+      if (options.composeEditor) {
+        editor.plainText = "";
+        editor.gotoBufferEnd();
+        renderer.currentFocusedEditor = editor;
+        return new Promise((resolve, reject) => {
+          pendingPrompt = { resolve, reject };
+        });
+      }
       const next = promptAnswers.shift();
       return typeof next === "function" ? next(args) : next;
     };
@@ -106,8 +178,10 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
     };
   }
   const ctx = {
-    options: {},
+    options: options.contextOptions ?? {},
     theme: Object.prototype.hasOwnProperty.call(options, "theme") ? options.theme : TEST_THEME,
+    renderer,
+    ...(options.suggestionRuntime ? { suggestionRuntime: options.suggestionRuntime } : {}),
     ui: {
       slot(claim) {
         slots.push(claim);
@@ -145,6 +219,17 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
         },
       },
       dialog,
+      model: {
+        current() {
+          if (options.sessionModel === null) return undefined;
+          return (
+            options.sessionModel ?? {
+              providerID: "session-provider",
+              modelID: "session-model",
+            }
+          );
+        },
+      },
     },
     client: {
       session: {
@@ -162,6 +247,18 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
               },
             }),
       },
+      experimental: {
+        generate: {
+          async text(args, callOptions) {
+            experimentalGenerateCalls.push({ args, options: callOptions });
+            if (options.generateTextError) throw options.generateTextError;
+            if (typeof options.generateText === "function") {
+              return options.generateText(args, callOptions);
+            }
+            return options.generateTextResult ?? { text: "" };
+          },
+        },
+      },
     },
     keymap: {
       layer(factory) {
@@ -178,12 +275,40 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
     selectCalls,
     sessionPromptCalls,
     generateCalls,
+    experimentalGenerateCalls,
+    editor,
+    renderer,
     route,
     setRoute,
     panel,
     setPanel,
     width,
     setWidth,
+    typeEditor(text) {
+      editor.plainText = text;
+      editor.gotoBufferEnd();
+    },
+    confirmPrompt(value) {
+      if (!pendingPrompt) throw new Error("no pending editor prompt");
+      const resolve = pendingPrompt.resolve;
+      pendingPrompt = null;
+      renderer.currentFocusedEditor = undefined;
+      resolve(value === undefined ? editor.plainText : value);
+    },
+    cancelPrompt() {
+      if (!pendingPrompt) throw new Error("no pending editor prompt");
+      const resolve = pendingPrompt.resolve;
+      pendingPrompt = null;
+      renderer.currentFocusedEditor = undefined;
+      resolve(undefined);
+    },
+    rejectPrompt(error) {
+      if (!pendingPrompt) throw new Error("no pending editor prompt");
+      const reject = pendingPrompt.reject;
+      pendingPrompt = null;
+      renderer.currentFocusedEditor = undefined;
+      reject(error);
+    },
   };
 }
 
@@ -240,6 +365,36 @@ function panelSlot(host) {
 
 function appSlot(host) {
   return host.slots.find((claim) => claim.append === "app");
+}
+
+function suggestionSlot(host) {
+  const appSlots = host.slots.filter((claim) => claim.append === "app");
+  return appSlots.length > 1 ? appSlots.at(-1) : undefined;
+}
+
+function ghostNode(host) {
+  const slot = suggestionSlot(host);
+  return slot ? slot.render({}) : null;
+}
+
+function suggestionLayer(host) {
+  for (let index = host.layers.length - 1; index >= 0; index -= 1) {
+    const layer = host.layers[index]();
+    if (
+      Array.isArray(layer?.commands) &&
+      layer.commands.some((command) => command.id === SUGGEST_ACCEPT_COMMAND_ID)
+    ) {
+      return layer;
+    }
+  }
+  return undefined;
+}
+
+function runSuggestionCommand(host, commandId) {
+  const layer = suggestionLayer(host);
+  if (!layer?.enabled) return { handled: false, layer };
+  const command = layer.commands.find((item) => item.id === commandId);
+  return { handled: Boolean(command?.run?.()), layer };
 }
 
 function composeCommand(host) {
@@ -1156,6 +1311,319 @@ test("TUI compose sends through session.prompt and never calls the one-shot sess
       },
     ]);
     assert.equal(host.generateCalls.length, 0);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+function suggestionHost(overrides = {}) {
+  return fakeTuiHost(
+    { type: "session", sessionID: "ses-suggest" },
+    {
+      composeEditor: true,
+      selectAnswers: ["1"],
+      suggestionRuntime: createFakeSuggestionRuntime(),
+      contextOptions: { autocompleteDelay: 10 },
+      sessionModel: { providerID: "prov-x", modelID: "model-y", variant: "high" },
+      ...overrides,
+    },
+  );
+}
+
+function seedSuggestBoard(path) {
+  seedBoard(path, [
+    {
+      id: 1,
+      subject: "alpha: waiting",
+      status: "pending",
+      description: "alpha detail",
+    },
+  ]);
+}
+
+test("compose suggestions parse completions with prefix, quotes, joining space, and bounds", () => {
+  assert.equal(parseCompletion("get it", "get it done"), " done");
+  assert.equal(parseCompletion("get it", "done"), " done");
+  assert.equal(parseCompletion("get it", '"get it now"'), " now");
+  assert.equal(parseCompletion("get it", "`get it later`"), " later");
+  assert.equal(parseCompletion("switch to pin", "switch to pino"), "o");
+  assert.equal(parseCompletion("get it", "get it"), "");
+  assert.equal(parseCompletion("get it now", "get it"), "");
+  assert.equal(parseCompletion("get it", "get it done\nmore text"), " done");
+  assert.equal(parseCompletion("get it", `get it ${"x".repeat(241)}`), "");
+  assert.equal(parseCompletion("get it", "get it get it"), "");
+  assert.equal(parseCompletion("get it", "NONE"), "");
+  assert.match(buildSuggestionPrompt({ subject: "alpha: waiting", status: "pending" }, "get it"), /get it/);
+});
+
+test("compose suggestions request the session model with row context, show ghost text at the cursor, and Tab accepts into the dialog", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = suggestionHost({ generateTextResult: { text: "get it done" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 1 && suggestionSlot(host));
+    host.typeEditor("get it");
+    await waitFor(() => host.experimentalGenerateCalls.length === 1);
+    const call = host.experimentalGenerateCalls[0];
+    assert.equal(host.generateCalls.length, 0);
+    assert.deepEqual(call.args.model, {
+      providerID: "prov-x",
+      id: "model-y",
+      variant: "high",
+    });
+    assert.match(call.args.prompt, /alpha: waiting/);
+    assert.match(call.args.prompt, /Status: pending/);
+    assert.match(call.args.prompt, /alpha detail/);
+    assert.match(call.args.prompt, /get it/);
+    assert.ok(call.options.signal instanceof AbortSignal);
+
+    await waitFor(() => ghostNode(host));
+    const node = ghostNode(host);
+    assert.equal(node.type, "box");
+    assert.equal(node.props.position, "absolute");
+    assert.equal(node.props.height, 1);
+    assert.equal(node.props.zIndex, 1000);
+    assert.equal(node.props.left, host.editor.x + 6);
+    assert.equal(node.props.top, host.editor.y);
+    const textNode = node.props.children;
+    assert.equal(textNode.type, "text");
+    assert.equal(textNode.props.wrapMode, "none");
+    assert.equal(textNode.props.fg, TEST_THEME.text.muted);
+    assert.equal(textNode.props.children, " done");
+
+    const layer = suggestionLayer(host);
+    assert.equal(layer.mode, "modal");
+    assert.equal(layer.priority, 10);
+    assert.equal(layer.enabled, true);
+    assert.deepEqual(
+      layer.commands.map((command) => command.bind),
+      ["tab", "alt+right,alt+f,ctrl+right", "escape"],
+    );
+    const accepted = runSuggestionCommand(host, SUGGEST_ACCEPT_COMMAND_ID);
+    assert.equal(accepted.handled, true);
+    assert.equal(host.editor.plainText, "get it done");
+    assert.equal(host.editor.visualCursor.visualCol, "get it done".length);
+    assert.equal(ghostNode(host), null);
+    assert.equal(suggestionLayer(host).enabled, false);
+
+    host.confirmPrompt();
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nget it done$/);
+    assert.equal(host.sessionPromptCalls[0].delivery, "queue");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose suggestions accept one word then re-render the remainder, and Esc dismisses without cancelling the dialog", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = suggestionHost({ generateTextResult: { text: "get it done now" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 1 && suggestionSlot(host));
+    host.typeEditor("get it");
+    await waitFor(() => ghostNode(host));
+    assert.equal(ghostNode(host).props.children.props.children, " done now");
+    assert.equal(suggestionLayer(host).enabled, true);
+
+    const acceptedWord = runSuggestionCommand(host, SUGGEST_ACCEPT_WORD_COMMAND_ID);
+    assert.equal(acceptedWord.handled, true);
+    assert.equal(host.editor.plainText, "get it done ");
+    assert.equal(ghostNode(host).props.children.props.children, "now");
+    assert.equal(ghostNode(host).props.left, host.editor.x + "get it done ".length);
+    assert.equal(suggestionLayer(host).enabled, true);
+
+    const dismissed = runSuggestionCommand(host, SUGGEST_DISMISS_COMMAND_ID);
+    assert.equal(dismissed.handled, true);
+    assert.equal(ghostNode(host), null);
+    assert.equal(suggestionLayer(host).enabled, false);
+    assert.equal(host.promptCalls.length, 1);
+
+    host.confirmPrompt();
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nget it done$/);
+    assert.equal(host.toasts.at(-1).variant, "success");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose suggestions with no visible suggestion disable the modal layer so Esc still cancels the dialog", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = suggestionHost();
+    await plugin.setup(host.ctx);
+    const run = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 1 && suggestionLayer(host));
+    assert.equal(suggestionLayer(host).enabled, false);
+    const escaped = runSuggestionCommand(host, SUGGEST_DISMISS_COMMAND_ID);
+    assert.equal(escaped.handled, false);
+    host.cancelPrompt();
+    const result = await run;
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "cancelled");
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.toasts.at(-1).variant, "info");
+    assert.equal(host.toasts.at(-1).message, "Compose cancelled.");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose suggestions drop a stale reply after the draft changes", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const pending = [];
+    const host = suggestionHost({
+      generateText(args, callOptions) {
+        return new Promise((resolve, reject) => {
+          pending.push({ args, callOptions, resolve, reject });
+        });
+      },
+    });
+    await plugin.setup(host.ctx);
+    const run = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 1 && suggestionSlot(host));
+    host.typeEditor("first draft");
+    await waitFor(() => pending.length === 1);
+    host.typeEditor("second draft");
+    await waitFor(() => pending.length === 2);
+    assert.equal(pending[0].callOptions.signal.aborted, true);
+    pending[0].resolve({ text: "first draft extended" });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(ghostNode(host), null);
+    assert.equal(suggestionLayer(host).enabled, false);
+
+    pending[1].resolve({ text: "second draft continued" });
+    await waitFor(() => ghostNode(host));
+    assert.equal(ghostNode(host).props.children.props.children, " continued");
+    host.cancelPrompt();
+    const result = await run;
+    assert.equal(result.reason, "cancelled");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose suggestions ignore whitespace-only and short drafts, and skip silently without a session model", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = suggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+    const run = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 1 && suggestionSlot(host));
+    host.typeEditor("   ");
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    host.typeEditor("ab");
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    assert.equal(host.experimentalGenerateCalls.length, 0);
+    assert.equal(ghostNode(host), null);
+    host.cancelPrompt();
+    await run;
+
+    const noModelPlugin = createTuiPlugin({ env, watch: false });
+    const noModelHost = suggestionHost({ sessionModel: null });
+    await noModelPlugin.setup(noModelHost.ctx);
+    const noModelRun = composeCommand(noModelHost).run();
+    await waitFor(
+      () => noModelHost.promptCalls.length === 1 && suggestionSlot(noModelHost),
+    );
+    noModelHost.typeEditor("do the thing");
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    assert.equal(noModelHost.experimentalGenerateCalls.length, 0);
+    assert.equal(ghostNode(noModelHost), null);
+    noModelHost.cancelPrompt();
+    await noModelRun;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose suggestions stay silent on generate errors and compose still sends", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = suggestionHost({ generateTextError: new Error("provider down") });
+    await plugin.setup(host.ctx);
+    const run = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 1 && suggestionSlot(host));
+    host.typeEditor("please fix it");
+    await waitFor(() => host.experimentalGenerateCalls.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(ghostNode(host), null);
+    assert.equal(suggestionLayer(host).enabled, false);
+    assert.equal(host.toasts.length, 0);
+    host.confirmPrompt();
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nplease fix it$/);
+    assert.equal(host.toasts.at(-1).variant, "success");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose suggestions stop on dialog error, and lazy slot/layer registration is reused across composes", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = suggestionHost({
+      selectAnswers: ["1", "1"],
+      generateTextResult: { text: "draft text continued" },
+    });
+    await plugin.setup(host.ctx);
+    const firstRun = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 1 && suggestionSlot(host));
+    host.typeEditor("draft text");
+    await waitFor(() => ghostNode(host));
+    assert.equal(host.experimentalGenerateCalls.length, 1);
+    host.rejectPrompt(new Error("dialog broke"));
+    const failed = await firstRun;
+    assert.equal(failed.ok, false);
+    assert.equal(failed.reason, "prompt-error");
+    assert.equal(host.toasts.at(-1).variant, "error");
+    assert.match(host.toasts.at(-1).message, /dialog broke/);
+    assert.equal(ghostNode(host), null);
+    host.typeEditor("another draft");
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    assert.equal(host.experimentalGenerateCalls.length, 1);
+    assert.equal(suggestionLayer(host).enabled, false);
+
+    const appSlotsAfterFirst = host.slots.filter((claim) => claim.append === "app").length;
+    const layersAfterFirst = host.layers.length;
+    const secondRun = composeCommand(host).run();
+    await waitFor(() => host.promptCalls.length === 2);
+    host.typeEditor("a new draft");
+    await waitFor(() => host.experimentalGenerateCalls.length === 2);
+    assert.equal(host.slots.filter((claim) => claim.append === "app").length, appSlotsAfterFirst);
+    assert.equal(host.layers.length, layersAfterFirst);
+    host.cancelPrompt();
+    const second = await secondRun;
+    assert.equal(second.reason, "cancelled");
+    host.typeEditor("after dialog close");
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    assert.equal(host.experimentalGenerateCalls.length, 2);
+    assert.equal(ghostNode(host), null);
+    assert.equal(suggestionLayer(host).enabled, false);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
