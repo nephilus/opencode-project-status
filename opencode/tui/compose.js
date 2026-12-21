@@ -164,7 +164,7 @@ export function buildComposePrompt(row, input) {
 /**
  * Keyboard compose flow: select a visible board row (by arg or dialog), open
  * the plugin's own text prompt, send subject/status/description/input to the
- * active session's `session.generate`, then record `metadata.lastDispatch` on
+ * active session's `session.prompt`, then record `metadata.lastDispatch` on
  * the row. Board writes preserve every existing row field and metadata key.
  */
 export async function composeFromProjectStatus(context, options = {}) {
@@ -238,16 +238,19 @@ export async function composeFromProjectStatus(context, options = {}) {
   }
 
   const prompt = buildComposePrompt(row, text);
-  const generate = context?.client?.session?.generate;
-  if (typeof generate !== "function") {
-    showToast(context, "error", "The session generate API is unavailable.", "Compose failed");
-    return { ok: false, reason: "no-generate" };
+  const sessionPrompt = context?.client?.session?.prompt;
+  if (typeof sessionPrompt !== "function") {
+    showToast(context, "error", "The session prompt API is unavailable.", "Compose failed");
+    return { ok: false, reason: "no-prompt-api" };
   }
   try {
-    await context.client.session.generate({ sessionID, prompt });
+    // Session.Inbox.Delivery accepts "steer" | "queue"; omitting it defaults to
+    // "steer". "queue" is admitted while the session is mid-turn and delivers
+    // the user message once the current work finishes.
+    await context.client.session.prompt({ sessionID, text: prompt, delivery: "queue" });
   } catch (error) {
     showToast(context, "error", error?.message ?? String(error), "Compose failed");
-    return { ok: false, reason: "generate-error" };
+    return { ok: false, reason: "prompt-api-error" };
   }
 
   const now = options.now ?? new Date().toISOString();

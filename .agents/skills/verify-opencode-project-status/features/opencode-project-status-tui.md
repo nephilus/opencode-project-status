@@ -72,19 +72,27 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   is not used; fallback: validated `ui.dialog.prompt` titled "Project row id").
   It then opens its own `ui.dialog.prompt` with the row subject as title and
   placeholder "What do you want to do with this project?", builds
-  `${subject}\nStatus: ${status}\n${description}\n\n${input}`, calls
-  `client.session.generate({ sessionID, prompt })` on `ui.router.current()`,
-  and on success writes only `metadata.lastDispatch = { at, sessionID }` on the
-  chosen row via `writeBoard` (subject, status, description, owner, other
-  metadata keys, and every other row preserved; atomic `0600` board write).
-  Success toast includes the row id. Cancel at the row select or input prompt
-  shows an info "Compose cancelled." toast and does not call generate; empty
-  input shows an info "Nothing to send." toast; an unmatched select value
-  (including an undefined option value or unknown id) shows a warning with the
-  value and no send; a host with neither `dialog.select` nor `dialog.prompt`
-  shows an error toast; non-session route shows a warning toast and no dialog
-  or generate; generate error shows an error toast and leaves the board
-  unchanged; unknown row argument shows a warning toast and no send.
+  `${subject}\nStatus: ${status}\n${description}\n\n${input}`, and calls
+  `client.session.prompt({ sessionID, text, delivery: "queue" })` on
+  `ui.router.current()`. This posts a real user turn to the session prompt
+  endpoint (`POST /api/session/:sessionID/prompt`), not the one-shot
+  `session.generate` side-question API; the `Session.Inbox.Delivery` enum
+  accepts `steer` or `queue` and defaults to `steer` when omitted, so `queue`
+  is passed to admit a mid-turn submission and deliver it when the current
+  work finishes. On success it writes only
+  `metadata.lastDispatch = { at, sessionID }` on the chosen row via
+  `writeBoard` (subject, status, description, owner, other metadata keys, and
+  every other row preserved; atomic `0600` board write). Success toast includes
+  the row id. Cancel at the row select or input prompt shows an info "Compose
+  cancelled." toast and does not call `session.prompt`; empty input shows an
+  info "Nothing to send." toast; an unmatched select value (including an
+  undefined option value or unknown id) shows a warning with the value and no
+  send; a host with neither `dialog.select` nor `dialog.prompt` shows an error
+  toast; non-session route shows a warning toast and no dialog or send; a
+  missing `session.prompt` shows an error "The session prompt API is
+  unavailable." toast and never falls back to `session.generate`; a
+  `session.prompt` error shows an error toast and leaves the board unchanged;
+  unknown row argument shows a warning toast and no send.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
   explicit `--target-home` or `--config-dir`; `--target-home` resolves
   `$XDG_CONFIG_HOME/opencode` when set, else `<target-home>/.config/opencode`.
@@ -147,22 +155,23 @@ then:
    colors), non-matching panel name rendering nothing, missing/malformed
    boards, reactive board file refresh (watcher), session-change refresh
    (watcher disabled), and the compose journey with fake `ui.dialog.select`,
-   `ui.dialog.prompt`, and `client.session.generate` capture stubs mirroring
-   the real `{value,title}` select option shape and resolving the picked
-   `option.value` or `undefined` on cancel (select and argument row paths,
-   prompt-fallback row id, payload with subject/status/description/blank/input,
-   `metadata.lastDispatch` update preserving fields,
-   cancel/empty/unmatched-value warning/no-dialog error/unknown/non-session/
-   generate-error behavior), writing board fixtures with the installed
-   `board.js`.
+   `ui.dialog.prompt`, a `client.session.prompt` capture stub, and a
+   `client.session.generate` spy that must stay uncalled, mirroring the real
+   `{value,title}` select option shape and resolving the picked `option.value`
+   or `undefined` on cancel (select and argument row paths, prompt-fallback row
+   id, `{ sessionID, text, delivery: "queue" }` payload with
+   subject/status/description/blank/input, `metadata.lastDispatch` update
+   preserving fields, cancel/empty/unmatched-value warning/no-dialog error/
+   unknown/non-session/session.prompt-error/missing-session.prompt behavior),
+   writing board fixtures with the installed `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
    sentinels intact, and report `absent` on rerun.
 
 `checks.mjs opencode-tui` asserts step exits, layout/modes/import rewrite for
 `status.js` and `compose.js`, install/idempotence, drive output (registration,
-compose command keymap metadata and compose dispatch/cancel/non-session/error/
-fallback journeys, auto-open/toggle/route, styled header/divider/tone/name/
+compose command keymap metadata and compose session.prompt dispatch/cancel/
+non-session/error/missing-prompt/fallback journeys, auto-open/toggle/route, styled header/divider/tone/name/
 detail JSX props and theme colors, filtered/ordered wrapped blocks with blank
 separators and hanging indent, width re-wrap without content loss,
 missing-theme fallback, empty/malformed, watcher/session refresh, board modes),
@@ -180,9 +189,11 @@ and uninstall cleanup/idempotence.
   (`@opencode/plugin/tui` slot/keymap/router/panel context) but is not a live
   OpenCode TUI process. `runtime.js` uses the Node fallback only because
   `solid-js`/`@opentui/solid` host modules are absent outside OpenCode.
-- Live OpenCode TUI runtime loading/render of this plugin and live
-  `~/.config/opencode` apply are owner host steps and **NOT VERIFIED** in this
-  sandbox. The `drive opencode` real-runtime attempt records the sandbox
-  localhost bind denial (`permission denied 127.0.0.1:0`, stderr `Standalone
-  server exited before reporting readiness`); the TUI drive is fake-host +
-  install/uninstall evidence only.
+- Live OpenCode TUI runtime loading/render of this plugin, the live compose
+  prompt send, and live `~/.config/opencode` apply are owner host steps and
+  **NOT VERIFIED** in this sandbox. The owner verifies the live send after
+  reinstall; this repo verifies it through the fake TUI host only. The
+  `drive opencode` real-runtime attempt records the sandbox localhost bind
+  denial (`permission denied 127.0.0.1:0`, stderr `Standalone server exited
+  before reporting readiness`); the TUI drive is fake-host + install/uninstall
+  evidence only.

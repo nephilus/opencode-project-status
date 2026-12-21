@@ -87,10 +87,11 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
   const openCalls = [];
   const promptCalls = [];
   const selectCalls = [];
+  const sessionPromptCalls = [];
   const generateCalls = [];
   let promptAnswers = Array.isArray(options.promptAnswers) ? [...options.promptAnswers] : [];
   let selectAnswers = Array.isArray(options.selectAnswers) ? [...options.selectAnswers] : [];
-  let generateError = options.generateError;
+  let sessionPromptError = options.sessionPromptError;
   const theme = Object.prototype.hasOwnProperty.call(options, "theme")
     ? options.theme
     : realTheme();
@@ -180,9 +181,17 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
       session: {
         async generate(args) {
           generateCalls.push(args);
-          if (generateError) throw generateError;
           return { text: "ok" };
         },
+        ...(options.sessionPrompt === false
+          ? {}
+          : {
+              async prompt(args) {
+                sessionPromptCalls.push(args);
+                if (sessionPromptError) throw sessionPromptError;
+                return {};
+              },
+            }),
       },
     },
     keymap: {
@@ -200,6 +209,7 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     openCalls,
     promptCalls,
     selectCalls,
+    sessionPromptCalls,
     generateCalls,
     setPromptAnswers(next) {
       promptAnswers = Array.isArray(next) ? [...next] : [];
@@ -207,8 +217,8 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
     setSelectAnswers(next) {
       selectAnswers = Array.isArray(next) ? [...next] : [];
     },
-    setGenerateError(next) {
-      generateError = next;
+    setSessionPromptError(next) {
+      sessionPromptError = next;
     },
     route,
     setRoute,
@@ -818,12 +828,18 @@ try {
     "compose prompt title/placeholder mismatch",
   );
   assert(
-    composeHost.generateCalls.length === 1 &&
-      composeHost.generateCalls[0].sessionID === "verify-session-compose" &&
-      composeHost.generateCalls[0].prompt ===
+    composeHost.sessionPromptCalls.length === 1 &&
+      composeHost.sessionPromptCalls[0].sessionID === "verify-session-compose" &&
+      composeHost.sessionPromptCalls[0].delivery === "queue" &&
+      composeHost.sessionPromptCalls[0].text ===
         "compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port",
-    "compose session.generate call mismatch",
+    "compose session.prompt call mismatch",
   );
+  assert(
+    composeHost.generateCalls.length === 0,
+    "compose must not call the one-shot session.generate API",
+  );
+  logLine("COMPOSE_SEND_API method=session.prompt delivery=queue generateCalls=0");
   const afterSelectBoard = readBoard(composeBoardPath);
   const selectedRow = afterSelectBoard.rows.find((row) => row.id === 2);
   assert(
@@ -853,6 +869,7 @@ try {
     result: selectResult,
     selectCalls: composeHost.selectCalls,
     promptCalls: composeHost.promptCalls,
+    sessionPromptCalls: composeHost.sessionPromptCalls,
     generateCalls: composeHost.generateCalls,
     toasts: composeHost.toasts,
   });
@@ -864,10 +881,13 @@ try {
   assert(composeHost.selectCalls.length === 1, "compose arg flow opened a select dialog");
   assert(
     composeHost.promptCalls.at(-1).title === "compose-alpha: waiting" &&
-      composeHost.generateCalls.at(-1).prompt ===
+      composeHost.sessionPromptCalls.at(-1).sessionID === "verify-session-compose" &&
+      composeHost.sessionPromptCalls.at(-1).delivery === "queue" &&
+      composeHost.sessionPromptCalls.at(-1).text ===
         "compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch",
-    "compose arg flow prompt/generate mismatch",
+    "compose arg flow prompt/session.prompt mismatch",
   );
+  assert(composeHost.generateCalls.length === 0, "compose arg flow called session.generate");
   const afterArgBoard = readBoard(composeBoardPath);
   const argRow = afterArgBoard.rows.find((row) => row.id === 1);
   assert(
@@ -884,7 +904,8 @@ try {
     result: argResult,
     selectCalls: composeHost.selectCalls,
     promptCalls: composeHost.promptCalls.slice(-1),
-    generateCalls: composeHost.generateCalls.slice(-1),
+    sessionPromptCalls: composeHost.sessionPromptCalls.slice(-1),
+    generateCalls: composeHost.generateCalls,
     toasts: composeHost.toasts.slice(-1),
     board: afterArgBoard,
   });
@@ -903,7 +924,10 @@ try {
     cancelResult.ok === false && cancelResult.reason === "cancelled",
     "compose cancel did not stop",
   );
-  assert(cancelHost.generateCalls.length === 0, "compose cancel still called generate");
+  assert(
+    cancelHost.sessionPromptCalls.length === 0 && cancelHost.generateCalls.length === 0,
+    "compose cancel still called a send API",
+  );
   assert(cancelHost.toasts.at(-1)?.variant === "info", "compose cancel toast not info");
   cancelHost.setSelectAnswers(["1"]);
   cancelHost.setPromptAnswers(["   "]);
@@ -912,12 +936,16 @@ try {
     emptyResult.ok === false && emptyResult.reason === "empty-input",
     "compose empty input did not stop",
   );
-  assert(cancelHost.generateCalls.length === 0, "compose empty input still called generate");
+  assert(
+    cancelHost.sessionPromptCalls.length === 0 && cancelHost.generateCalls.length === 0,
+    "compose empty input still called a send API",
+  );
   assert(cancelHost.toasts.at(-1)?.variant === "info", "compose empty toast not info");
   logJson("COMPOSE_CANCEL_JSON", {
     cancelResult,
     emptyResult,
     promptCalls: cancelHost.promptCalls,
+    sessionPromptCalls: cancelHost.sessionPromptCalls,
     generateCalls: cancelHost.generateCalls,
     toasts: cancelHost.toasts,
   });
@@ -941,8 +969,9 @@ try {
   assert(
     unmatchedHost.selectCalls.length === 1 &&
       unmatchedHost.promptCalls.length === 0 &&
+      unmatchedHost.sessionPromptCalls.length === 0 &&
       unmatchedHost.generateCalls.length === 0,
-    "compose unmatched select value opened prompt or generate",
+    "compose unmatched select value opened prompt or sent",
   );
   assert(
     unmatchedHost.toasts.at(-1)?.variant === "warning" &&
@@ -955,6 +984,7 @@ try {
     result: unmatchedResult,
     selectCalls: unmatchedHost.selectCalls,
     promptCalls: unmatchedHost.promptCalls,
+    sessionPromptCalls: unmatchedHost.sessionPromptCalls,
     generateCalls: unmatchedHost.generateCalls,
     toasts: unmatchedHost.toasts,
     boardUnchanged: unmatchedBefore === unmatchedAfter,
@@ -977,8 +1007,9 @@ try {
   assert(
     noDialogHost.selectCalls.length === 0 &&
       noDialogHost.promptCalls.length === 0 &&
+      noDialogHost.sessionPromptCalls.length === 0 &&
       noDialogHost.generateCalls.length === 0,
-    "compose host without dialogs still called dialogs or generate",
+    "compose host without dialogs still called dialogs or sent",
   );
   assert(
     noDialogHost.toasts.at(-1)?.variant === "error",
@@ -988,6 +1019,7 @@ try {
     result: noDialogResult,
     selectCalls: noDialogHost.selectCalls,
     promptCalls: noDialogHost.promptCalls,
+    sessionPromptCalls: noDialogHost.sessionPromptCalls,
     generateCalls: noDialogHost.generateCalls,
     toasts: noDialogHost.toasts,
   });
@@ -1005,8 +1037,9 @@ try {
   assert(
     noSessionHost.selectCalls.length === 0 &&
       noSessionHost.promptCalls.length === 0 &&
+      noSessionHost.sessionPromptCalls.length === 0 &&
       noSessionHost.generateCalls.length === 0,
-    "compose non-session route called dialog/generate",
+    "compose non-session route called dialog or sent",
   );
   assert(
     noSessionHost.toasts.at(-1)?.variant === "warning",
@@ -1016,6 +1049,7 @@ try {
     result: noSessionResult,
     promptCalls: noSessionHost.promptCalls,
     selectCalls: noSessionHost.selectCalls,
+    sessionPromptCalls: noSessionHost.sessionPromptCalls,
     generateCalls: noSessionHost.generateCalls,
     toasts: noSessionHost.toasts,
   });
@@ -1027,7 +1061,7 @@ try {
     {
       selectAnswers: ["1"],
       promptAnswers: ["will fail"],
-      generateError: new Error("simulated provider failure"),
+      sessionPromptError: new Error("simulated provider failure"),
     },
   );
   await composePlugin.setup(errorHost.ctx);
@@ -1038,19 +1072,21 @@ try {
   const errorResult = await errorCommand.run();
   const errorAfter = JSON.stringify(readBoard(composeBoardPath));
   assert(
-    errorResult.ok === false && errorResult.reason === "generate-error",
-    "compose generate error was not reported",
+    errorResult.ok === false && errorResult.reason === "prompt-api-error",
+    "compose session.prompt error was not reported",
   );
-  assert(errorHost.generateCalls.length === 1, "compose error did not attempt generate once");
+  assert(errorHost.sessionPromptCalls.length === 1, "compose error did not attempt session.prompt once");
+  assert(errorHost.generateCalls.length === 0, "compose error fell back to session.generate");
   assert(
     errorHost.toasts.at(-1)?.variant === "error" &&
       /simulated provider failure/.test(errorHost.toasts.at(-1)?.message ?? ""),
-    "compose generate error toast mismatch",
+    "compose session.prompt error toast mismatch",
   );
-  assert(errorBefore === errorAfter, "compose generate error mutated the board");
+  assert(errorBefore === errorAfter, "compose session.prompt error mutated the board");
   logLine(`COMPOSE_ERROR_BOARD_UNCHANGED=${errorBefore === errorAfter}`);
   logJson("COMPOSE_ERROR_JSON", {
     result: errorResult,
+    sessionPromptCalls: errorHost.sessionPromptCalls,
     generateCalls: errorHost.generateCalls,
     toasts: errorHost.toasts,
     board: readBoard(composeBoardPath),
@@ -1074,16 +1110,64 @@ try {
     "compose fallback prompt titles mismatch",
   );
   assert(
-    fallbackHost.generateCalls.length === 1 &&
-      /fallback input$/.test(fallbackHost.generateCalls[0].prompt ?? ""),
-    "compose fallback generate prompt mismatch",
+    fallbackHost.sessionPromptCalls.length === 1 &&
+      fallbackHost.sessionPromptCalls[0].delivery === "queue" &&
+      /fallback input$/.test(fallbackHost.sessionPromptCalls[0].text ?? ""),
+    "compose fallback session.prompt text mismatch",
   );
+  assert(fallbackHost.generateCalls.length === 0, "compose fallback called session.generate");
   logJson("COMPOSE_FALLBACK_JSON", {
     result: fallbackResult,
     promptCalls: fallbackHost.promptCalls,
     selectCalls: fallbackHost.selectCalls,
+    sessionPromptCalls: fallbackHost.sessionPromptCalls,
     generateCalls: fallbackHost.generateCalls,
     toasts: fallbackHost.toasts,
+    board: readBoard(composeBoardPath),
+  });
+
+  seedBoard(composeBoardPath, composeRows);
+  const noPromptApiHost = createHost(
+    { type: "session", sessionID: "verify-session-compose-no-prompt-api" },
+    42,
+    {
+      selectAnswers: ["1"],
+      promptAnswers: ["will not send"],
+      sessionPrompt: false,
+    },
+  );
+  await composePlugin.setup(noPromptApiHost.ctx);
+  const noPromptApiCommand = noPromptApiHost.layers[0].commands.find(
+    (item) => item.id === COMPOSE_COMMAND_ID,
+  );
+  const noPromptApiBefore = JSON.stringify(readBoard(composeBoardPath));
+  const noPromptApiResult = await noPromptApiCommand.run();
+  const noPromptApiAfter = JSON.stringify(readBoard(composeBoardPath));
+  assert(
+    noPromptApiResult.ok === false && noPromptApiResult.reason === "no-prompt-api",
+    "compose host without session.prompt did not report no-prompt-api",
+  );
+  assert(
+    noPromptApiHost.sessionPromptCalls.length === 0 &&
+      noPromptApiHost.generateCalls.length === 0,
+    "compose host without session.prompt still called a send API",
+  );
+  assert(
+    noPromptApiHost.toasts.at(-1)?.variant === "error" &&
+      noPromptApiHost.toasts.at(-1)?.message ===
+        "The session prompt API is unavailable.",
+    "compose host without session.prompt toast mismatch",
+  );
+  assert(
+    noPromptApiBefore === noPromptApiAfter,
+    "compose host without session.prompt mutated the board",
+  );
+  logLine(`COMPOSE_NOPROMPTAPI_BOARD_UNCHANGED=${noPromptApiBefore === noPromptApiAfter}`);
+  logJson("COMPOSE_NOPROMPTAPI_JSON", {
+    result: noPromptApiResult,
+    sessionPromptCalls: noPromptApiHost.sessionPromptCalls,
+    generateCalls: noPromptApiHost.generateCalls,
+    toasts: noPromptApiHost.toasts,
     board: readBoard(composeBoardPath),
   });
 

@@ -15,6 +15,7 @@ import {
   createTuiPlugin,
   toggleProjectStatusPanel,
 } from "../opencode/tui/plugin.js";
+import { buildComposePrompt } from "../opencode/tui/compose.js";
 import { fallbackRuntime } from "../opencode/tui/runtime.js";
 import { contentWidth } from "../opencode/tui/status.js";
 import { readBoard, writeBoard } from "../src/board.js";
@@ -66,6 +67,7 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
   const toasts = [];
   const promptCalls = [];
   const selectCalls = [];
+  const sessionPromptCalls = [];
   const generateCalls = [];
   const promptAnswers = Array.isArray(options.promptAnswers)
     ? [...options.promptAnswers]
@@ -148,9 +150,17 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
       session: {
         async generate(args) {
           generateCalls.push(args);
-          if (options.generateError) throw options.generateError;
-          return options.generateResult ?? { text: "ok" };
+          return { text: "ok" };
         },
+        ...(options.sessionPrompt === false
+          ? {}
+          : {
+              async prompt(args) {
+                sessionPromptCalls.push(args);
+                if (options.sessionPromptError) throw options.sessionPromptError;
+                return options.sessionPromptResult ?? {};
+              },
+            }),
       },
     },
     keymap: {
@@ -166,6 +176,7 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
     toasts,
     promptCalls,
     selectCalls,
+    sessionPromptCalls,
     generateCalls,
     route,
     setRoute,
@@ -799,12 +810,18 @@ test("TUI compose selects a row, prompts in its own dialog, sends row context pl
       host.promptCalls[0].placeholder,
       "What do you want to do with this project?",
     );
-    assert.equal(host.generateCalls.length, 1);
-    assert.equal(host.generateCalls[0].sessionID, "ses-compose");
+    const expectedText = buildComposePrompt(
+      { subject: "beta: active work", status: "active", description: "beta detail" },
+      "finish the beta port",
+    );
     assert.equal(
-      host.generateCalls[0].prompt,
+      expectedText,
       "beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port",
     );
+    assert.deepEqual(host.sessionPromptCalls, [
+      { sessionID: "ses-compose", text: expectedText, delivery: "queue" },
+    ]);
+    assert.equal(host.generateCalls.length, 0);
 
     const board = readBoard(env.OMP_PROJECT_STATUS_BOARD);
     const row = board.rows.find((item) => item.id === 2);
@@ -845,25 +862,28 @@ test("TUI compose accepts a row id or subject prefix argument without opening th
     assert.equal(first.ok, true);
     assert.equal(first.rowId, 1);
     assert.equal(host.selectCalls.length, 0);
-    assert.equal(host.generateCalls[0].sessionID, "ses-arg");
-    assert.equal(
-      host.generateCalls[0].prompt,
-      "alpha: waiting\nStatus: pending\nalpha detail\n\ndo alpha",
-    );
+    assert.deepEqual(host.sessionPromptCalls[0], {
+      sessionID: "ses-arg",
+      text: "alpha: waiting\nStatus: pending\nalpha detail\n\ndo alpha",
+      delivery: "queue",
+    });
 
     const second = await compose.run("beta:");
     assert.equal(second.ok, true);
     assert.equal(second.rowId, 2);
     assert.equal(host.selectCalls.length, 0);
-    assert.equal(
-      host.generateCalls[1].prompt,
-      "beta: pending follow-up\nStatus: pending\nbeta detail\n\ndo beta",
-    );
+    assert.deepEqual(host.sessionPromptCalls[1], {
+      sessionID: "ses-arg",
+      text: "beta: pending follow-up\nStatus: pending\nbeta detail\n\ndo beta",
+      delivery: "queue",
+    });
+    assert.equal(host.generateCalls.length, 0);
 
     const missing = await compose.run("no-such-row");
     assert.equal(missing.ok, false);
     assert.equal(missing.reason, "row-not-found");
-    assert.equal(host.generateCalls.length, 2);
+    assert.equal(host.sessionPromptCalls.length, 2);
+    assert.equal(host.generateCalls.length, 0);
     assert.equal(host.toasts.at(-1).variant, "warning");
     assert.match(host.toasts.at(-1).message, /no-such-row/);
 
@@ -897,8 +917,10 @@ test("TUI compose falls back to a validated row-id prompt when dialog.select is 
     assert.equal(host.promptCalls[0].title, "Project row id");
     assert.match(host.promptCalls[0].placeholder, /#2 beta: pending follow-up/);
     assert.equal(host.promptCalls[1].title, "beta: pending follow-up");
-    assert.equal(host.generateCalls.length, 1);
-    assert.match(host.generateCalls[0].prompt, /beta detail\n\ntyped input$/);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.equal(host.sessionPromptCalls[0].delivery, "queue");
+    assert.match(host.sessionPromptCalls[0].text, /beta detail\n\ntyped input$/);
+    assert.equal(host.generateCalls.length, 0);
 
     const badHost = fakeTuiHost(
       { type: "session", sessionID: "ses-fallback-bad" },
@@ -909,6 +931,7 @@ test("TUI compose falls back to a validated row-id prompt when dialog.select is 
     assert.equal(bad.ok, false);
     assert.equal(bad.reason, "row-not-found");
     assert.equal(badHost.promptCalls.length, 1);
+    assert.equal(badHost.sessionPromptCalls.length, 0);
     assert.equal(badHost.generateCalls.length, 0);
     assert.equal(badHost.toasts.at(-1).variant, "warning");
   } finally {
@@ -932,6 +955,7 @@ test("TUI compose cancel or empty input toasts info and never sends", async () =
       await plugin.setup(host.ctx);
       const result = await composeCommand(host).run();
       assert.equal(result.ok, false);
+      assert.equal(host.sessionPromptCalls.length, 0);
       assert.equal(host.generateCalls.length, 0);
       assert.equal(host.toasts.at(-1).variant, "info");
       assert.equal(
@@ -951,6 +975,7 @@ test("TUI compose cancel or empty input toasts info and never sends", async () =
     assert.equal(cancelled.ok, false);
     assert.equal(cancelled.reason, "cancelled");
     assert.equal(selectCancelHost.promptCalls.length, 0);
+    assert.equal(selectCancelHost.sessionPromptCalls.length, 0);
     assert.equal(selectCancelHost.generateCalls.length, 0);
     assert.equal(selectCancelHost.toasts.at(-1).variant, "info");
     assert.equal(selectCancelHost.toasts.at(-1).message, "Compose cancelled.");
@@ -984,6 +1009,7 @@ test("TUI compose warns with the unmatched select value instead of silently canc
       assert.equal(result.reason, "row-not-found");
       assert.equal(host.selectCalls.length, 1);
       assert.equal(host.promptCalls.length, 0);
+      assert.equal(host.sessionPromptCalls.length, 0);
       assert.equal(host.generateCalls.length, 0);
       assert.equal(host.toasts.at(-1).variant, "warning");
       assert.match(host.toasts.at(-1).message, /does not match any row/);
@@ -1013,6 +1039,7 @@ test("TUI compose errors when the host offers neither dialog.select nor dialog.p
     assert.equal(result.reason, "no-dialog");
     assert.equal(host.selectCalls.length, 0);
     assert.equal(host.promptCalls.length, 0);
+    assert.equal(host.sessionPromptCalls.length, 0);
     assert.equal(host.generateCalls.length, 0);
     assert.equal(host.toasts.at(-1).variant, "error");
     assert.equal(readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8"), before);
@@ -1036,6 +1063,7 @@ test("TUI compose on a non-session route toasts a warning and never sends", asyn
     assert.equal(result.reason, "no-session");
     assert.equal(host.selectCalls.length, 0);
     assert.equal(host.promptCalls.length, 0);
+    assert.equal(host.sessionPromptCalls.length, 0);
     assert.equal(host.generateCalls.length, 0);
     assert.equal(host.toasts.at(-1).variant, "warning");
     assert.match(host.toasts.at(-1).message, /Open a session/);
@@ -1045,7 +1073,7 @@ test("TUI compose on a non-session route toasts a warning and never sends", asyn
   }
 });
 
-test("TUI compose generate error toasts the error and leaves the board unchanged", async () => {
+test("TUI compose session.prompt error toasts the error and leaves the board unchanged", async () => {
   const { tmp, env } = tempEnv();
   try {
     seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
@@ -1054,22 +1082,80 @@ test("TUI compose generate error toasts the error and leaves the board unchanged
     const before = readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8");
     const plugin = createTuiPlugin({ env, watch: false });
     const host = fakeTuiHost(
-      { type: "session", sessionID: "ses-error" },
+      { type: "session", sessionID: "ses-send-error" },
       {
         selectAnswers: ["1"],
         promptAnswers: ["will fail"],
-        generateError: new Error("provider unavailable"),
+        sessionPromptError: new Error("provider unavailable"),
       },
     );
     await plugin.setup(host.ctx);
     const result = await composeCommand(host).run();
     assert.equal(result.ok, false);
-    assert.equal(result.reason, "generate-error");
-    assert.equal(host.generateCalls.length, 1);
-    assert.equal(host.generateCalls[0].sessionID, "ses-error");
+    assert.equal(result.reason, "prompt-api-error");
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.equal(host.sessionPromptCalls[0].sessionID, "ses-send-error");
+    assert.equal(host.generateCalls.length, 0);
     assert.equal(host.toasts.at(-1).variant, "error");
     assert.match(host.toasts.at(-1).message, /provider unavailable/);
     assert.equal(readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8"), before);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose errors when session.prompt is unavailable and never falls back to session.generate", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: waiting", status: "pending", description: "alpha detail" },
+    ]);
+    const before = readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8");
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost(
+      { type: "session", sessionID: "ses-no-prompt-api" },
+      {
+        selectAnswers: ["1"],
+        promptAnswers: ["will not send"],
+        sessionPrompt: false,
+      },
+    );
+    await plugin.setup(host.ctx);
+    const result = await composeCommand(host).run();
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "no-prompt-api");
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.generateCalls.length, 0);
+    assert.equal(host.toasts.at(-1).variant, "error");
+    assert.equal(host.toasts.at(-1).message, "The session prompt API is unavailable.");
+    assert.equal(readFileSync(env.OMP_PROJECT_STATUS_BOARD, "utf8"), before);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("TUI compose sends through session.prompt and never calls the one-shot session.generate API", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedBoard(env.OMP_PROJECT_STATUS_BOARD, [
+      { id: 1, subject: "alpha: waiting", status: "pending", description: "alpha detail" },
+    ]);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = fakeTuiHost(
+      { type: "session", sessionID: "ses-regression" },
+      { selectAnswers: ["1"], promptAnswers: ["keep the session live"] },
+    );
+    await plugin.setup(host.ctx);
+    const result = await composeCommand(host).run();
+    assert.equal(result.ok, true);
+    assert.deepEqual(host.sessionPromptCalls, [
+      {
+        sessionID: "ses-regression",
+        text: "alpha: waiting\nStatus: pending\nalpha detail\n\nkeep the session live",
+        delivery: "queue",
+      },
+    ]);
+    assert.equal(host.generateCalls.length, 0);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
