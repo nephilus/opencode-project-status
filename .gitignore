@@ -1,0 +1,7 @@
+node_modules/
+*.log
+!verification/artifacts/**/*.log
+.DS_Store
+.git-local/
+.pi/
+.tmp/
