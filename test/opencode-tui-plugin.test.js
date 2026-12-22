@@ -562,6 +562,13 @@ function fakeTuiHost(initialRoute = { type: "home" }, options = {}) {
       editor.plainText = text;
       editor.gotoBufferEnd();
     },
+    injectFocusedText(text) {
+      const focused = renderer.currentFocusedEditor;
+      if (!focused) throw new Error("no focused editor to inject into");
+      focused.plainText = `${focused.plainText ?? ""}${text}`;
+      focused.gotoLineEnd?.();
+      focused.props?.onContentChange?.();
+    },
     confirmPrompt(value) {
       if (!pendingPrompt) throw new Error("no pending editor prompt");
       const resolve = pendingPrompt.resolve;
@@ -2122,6 +2129,34 @@ function dialogEscapeLayer(host) {
   return undefined;
 }
 
+function typeDialogOwner(textarea, text) {
+  for (const char of String(text)) {
+    textarea.props.onKeyDown?.({
+      name: char === " " ? "space" : char,
+      sequence: char,
+    });
+    textarea.plainText = `${textarea.plainText}${char}`;
+    textarea.gotoLineEnd?.();
+    textarea.props.onContentChange?.();
+  }
+}
+
+function pressDialogEnter(textarea) {
+  const event = {
+    name: "enter",
+    preventDefaultCalls: 0,
+    stopPropagationCalls: 0,
+    preventDefault() {
+      this.preventDefaultCalls += 1;
+    },
+    stopPropagation() {
+      this.stopPropagationCalls += 1;
+    },
+  };
+  const handled = textarea.props.onKeyDown?.(event) === true;
+  return { handled, event };
+}
+
 test("compose custom dialog renders the suggestion ghost relative to the dialog root and submit sends", async () => {
   const { tmp, env } = tempEnv();
   try {
@@ -2276,6 +2311,158 @@ test("compose custom dialog cannot be hijacked by host dialog.prompt.submit or a
     assert.match(host.toasts.at(-1).message, /interrupted/i);
     assert.equal(dialogEscapeLayer(host).layer.enabled, false);
     assert.equal(dialogLayerCommand(host, "dialog.prompt.submit"), undefined);
+
+    // After the host replaced our dialog with its own, the old compose
+    // textarea handlers are inert: late injected text and Enter neither send,
+    // toast, clear, nor close the dialog the host now shows on top.
+    const toastCountAfterInterrupt = host.toasts.length;
+    const clearCountAfterInterrupt = host.dialogState.clearCalls;
+    const latePromptCalls = host.sessionPromptCalls.length;
+    host.injectFocusedText(" late Moshi text");
+    const lateEnter = pressDialogEnter(textarea);
+    assert.equal(lateEnter.handled, true);
+    assert.equal(host.sessionPromptCalls.length, latePromptCalls);
+    assert.equal(host.toasts.length, toastCountAfterInterrupt);
+    assert.equal(host.dialogState.clearCalls, clearCountAfterInterrupt);
+    assert.deepEqual(
+      host.dialogState.shown,
+      { type: "box", props: { children: "Moshi permission prompt" } },
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose custom dialog strips a Moshi content burst, blocks its Enter, keeps the owner draft, and sends only on the next owner Enter", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+
+    typeDialogOwner(textarea, "hello");
+    assert.equal(textarea.plainText, "hello");
+
+    // Moshi burst arrives as a content change with no keystroke behind it.
+    host.injectFocusedText(" Moshi prompt text that must never send");
+    assert.equal(
+      textarea.plainText,
+      "hello",
+      "injected content change must be stripped back to the owner draft",
+    );
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 0);
+
+    const firstEnter = pressDialogEnter(textarea);
+    assert.equal(firstEnter.handled, true);
+    assert.equal(firstEnter.event.preventDefaultCalls, 1);
+    assert.equal(firstEnter.event.stopPropagationCalls, 1);
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 0);
+    assert.ok(host.dialogState.shown, "compose dialog must stay open after blocking");
+    assert.equal(textarea.plainText, "hello");
+    assert.equal(host.toasts.at(-1)?.variant, "info");
+    assert.match(host.toasts.at(-1)?.message ?? "", /Incoming message while composing/);
+    assert.match(host.toasts.at(-1)?.message ?? "", /press Enter again/);
+
+    const secondEnter = pressDialogEnter(textarea);
+    assert.equal(secondEnter.handled, true);
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nhello$/);
+    assert.doesNotMatch(host.sessionPromptCalls[0].text, /Moshi/);
+    assert.equal(host.sessionPromptCalls[0].delivery, "queue");
+    assert.equal(host.dialogState.clearCalls, 1);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose custom dialog blocks bracketed paste, keeps the draft, and sends it on the next Enter", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+    typeDialogOwner(textarea, "hello");
+
+    const pasteEvent = {
+      preventDefaultCalls: 0,
+      stopPropagationCalls: 0,
+      preventDefault() {
+        this.preventDefaultCalls += 1;
+      },
+      stopPropagation() {
+        this.stopPropagationCalls += 1;
+      },
+    };
+    assert.equal(textarea.props.onPaste?.(pasteEvent), true);
+    assert.equal(pasteEvent.preventDefaultCalls, 1);
+    assert.equal(pasteEvent.stopPropagationCalls, 1);
+    assert.equal(textarea.plainText, "hello");
+
+    const blocked = pressDialogEnter(textarea);
+    assert.equal(blocked.handled, true);
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.match(host.toasts.at(-1)?.message ?? "", /press Enter again/);
+
+    const send = pressDialogEnter(textarea);
+    assert.equal(send.handled, true);
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nhello$/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("compose custom dialog blocks a rapid keydown content burst that mimics gateway typing and restores the pre-burst draft", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+
+    typeDialogOwner(textarea, "hi");
+    // A human pause separates the owner's draft from the gateway burst.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    typeDialogOwner(textarea, "a rapid gateway prompt typed key by key");
+    assert.equal(textarea.plainText, "hia rapid gateway prompt typed key by key");
+
+    const blocked = pressDialogEnter(textarea);
+    assert.equal(blocked.handled, true);
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 0);
+    assert.equal(textarea.plainText, "hi");
+    assert.match(host.toasts.at(-1)?.message ?? "", /Incoming message while composing/);
+
+    pressDialogEnter(textarea);
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nhi$/);
+    assert.doesNotMatch(host.sessionPromptCalls[0].text, /gateway/);
+    assert.equal(host.dialogState.clearCalls, 1);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

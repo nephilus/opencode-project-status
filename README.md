@@ -181,11 +181,21 @@ Behavior:
   textarea's own `onKeyDown` handler (no global or modal submit command, and
   specifically never the host's `dialog.prompt.submit` id, which a Moshi prompt
   arriving can trigger). Escape is handled by a modal layer scoped to the
-  compose textarea so another host dialog is never cancelled by it. If the host
+  compose textarea so another host dialog is never cancelled by it. The dialog
+  also guards against a Moshi gateway pasting or typing into the focused compose
+  textarea: content changes without a preceding owner edit key (or an owner
+  Tab/word suggestion accept) are stripped back to a shadow owner draft,
+  `onPaste` is prevented, and a rapid keydown burst of at least 12 characters
+  in 250 ms is treated as injected. An Enter that follows injected content or a
+  burst is blocked with `preventDefault`/`stopPropagation`, never calls
+  `session.prompt`, restores the owner draft, and shows an info toast
+  "Incoming message while composing - draft kept; press Enter again to send.";
+  the next deliberate Enter sends only the restored owner draft. If the host
   closes or replaces the dialog externally (for example a Moshi prompt pushed
   on top), compose interrupts with `{ ok: false, reason: "interrupted" }`
   without sending the partial draft and without calling `dialog.clear()` on the
-  interrupting dialog; the typed text stays intact and on the result. On submit it sends
+  interrupting dialog; the typed text stays intact and on the result, and the
+  old textarea handlers are inert after the dialog settles. On submit it sends
   `${subject}\nStatus: ${status}\n${description}\n\n${input}` as a real user
   turn through `client.session.prompt({ sessionID, text, delivery: "queue" })`
   (the session prompt endpoint, not the one-shot `session.generate`

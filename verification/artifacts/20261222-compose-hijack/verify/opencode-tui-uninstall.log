@@ -1,0 +1,8 @@
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose-dialog.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/suggest.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode

@@ -198,7 +198,30 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   interrupts compose: it resolves without calling `dialog.clear()` (so the
   interrupting host dialog stays open), never sends the partial draft, keeps
   the typed text on the interrupted result, and toasts that the draft was not
-  sent.
+  sent. Once settled, the old textarea handlers are inert, so a host dialog
+  stacked on top cannot be affected by late input or Enter delivered to the
+  old compose textarea.
+
+  **Moshi content-burst guard rule (custom compose dialog).** The dialog
+  keeps a shadow `ownerDraft` updated only by owner-originated edits: a
+  textarea content change is owner-originated only when it follows an owner
+  edit keydown (printable/space/backspace/delete/tab, no ctrl/meta/alt) in the
+  same turn, or a programmatic suggestion accept initiated by the owner's
+  Tab/word key. Any content change with no preceding edit key (a terminal
+  paste or a Moshi gateway programmatic insert) is treated as injected: the
+  textarea is immediately restored to `ownerDraft` via `setText`, and the next
+  Enter is not a submit. `onPaste` is also prevented, marks the dialog as
+  injected, and never lets pasted text into the draft. Enter submit is
+  additionally blocked when the recent owner-attributed edits added at least
+  `HIJACK_BURST_MIN_CHARS = 12` characters within
+  `HIJACK_BURST_WINDOW_MS = 250` ms (a rapid gateway typing burst; normal human
+  typing is far below this rate). A blocked Enter calls
+  `preventDefault`/`stopPropagation`, never calls `session.prompt`, keeps the
+  dialog open, restores the owner/pre-burst draft, and shows an info toast
+  `Incoming message while composing - draft kept; press Enter again to send.`
+  The injected marker then clears, so a deliberate second Enter submits the
+  restored owner draft only. Normal owner typing followed by Enter still
+  submits immediately.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
   explicit `--target-home` or `--config-dir`; `--target-home` resolves
   `$XDG_CONFIG_HOME/opencode` when set, else `<target-home>/.config/opencode`.
@@ -296,7 +319,12 @@ then:
    closing, typing a space hides the ghost without closing/glitching, and
    Enter submits only from the dialog textarea's own `onKeyDown`; a simulated
    host `dialog.prompt.submit` dispatch and a pushed Moshi dialog interrupt
-   without sending or clearing the host dialog and keep the typed draft), writing board
+   without sending or clearing the host dialog and keep the typed draft; old
+   handlers stay inert after the host dialog stacks on top; and
+   `COMPOSE_DIALOG_HIJACK_ENTER` / `COMPOSE_DIALOG_HIJACK_OWNER_ENTER` inject a
+   Moshi content change with no keystroke into the focused textarea, block its
+   Enter with no `session.prompt` call and an info toast, keep `"hello"`, then
+   send only `"hello"` on the owner's next Enter), writing board
    fixtures with the installed `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
@@ -310,7 +338,8 @@ compose command keymap metadata, host sidebar off/on restoring the board,
 route change, compose with the sidebar hidden, compose session.prompt
 dispatch/cancel/non-session/error/missing-prompt/fallback journeys, compose
 dialog suggestions model/ghost/Tab-accept journey, custom-dialog
-Tab/word/Esc/space/Enter and Moshi-prompt hijack-guard journey, styled
+Tab/word/Esc/space/Enter and Moshi-prompt hijack-guard + content-burst journey,
+styled
 header/category-heading/tone/name/detail JSX props and theme colors (no
 divider line, no row `<b>`/`<strong>`, header/headings/name white base, detail
 muted), filtered/ordered category groups with sequential
@@ -352,8 +381,21 @@ cleanup/idempotence.
   `preventDefault`/`stopPropagation`, the escape layer is scoped to the compose
   textarea, and a host-driven close interrupts compose (`{ ok: false, reason:
   "interrupted" }`, draft preserved on the result and in the textarea) without
-  sending or clearing the host dialog. The fake host and drive simulate a host
-  `dialog.prompt.submit` dispatch and a pushed Moshi dialog to lock this down.
+  sending or clearing the host dialog. The host dialog stack also calls
+  `onClose` for every existing dialog when `dialog.show` replaces the stack
+  (host bundle `replace` at `/usr/lib/opencode/opencode` 183778514; plugin
+  dialog wrapper `show` -> `replace` at 183879534), so a host-pushed dialog
+  interrupts us; old textarea handlers check `settled` and are inert. A live
+  Moshi gateway that injects terminal input into the focused compose textarea
+  without going through the dialog API is covered by the content-burst guard
+  rule above: a content change with no preceding edit keydown is stripped to
+  the owner shadow draft, rapid keydown bursts of >= 12 chars in 250 ms are
+  blocked, and `onPaste` is prevented. The fake host and drive simulate a host
+  `dialog.prompt.submit` dispatch, a pushed Moshi dialog with old-handler
+  inertness, and a focused-textarea content change with no keystroke plus
+  Enter to lock this down. The fallback `ui.dialog.prompt` path (host-owned
+  prompt dialog) is not guarded against a concurrent Moshi prompt; its live
+  concurrent behavior is NOT VERIFIED.
 - The fake TUI host injects an optional reactive `width` into the
   `sidebar.content` render input to exercise re-wrap; the real host binary
   passes only `{sessionID}` to `sidebar.content`, not `width`, so the board

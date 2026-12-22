@@ -1,0 +1,136 @@
+PASS doctor.node Node >= 22 (v26.13.1)
+PASS doctor.capture-proof <owner-home>/.agents/pstack/enforce/capture-proof executable
+PASS doctor.file.package.json exists
+PASS doctor.file.src/board.js exists
+PASS doctor.file.src/board-actions.js exists
+PASS doctor.file.opencode/plugin.js exists
+PASS doctor.file.opencode/install.mjs exists
+PASS doctor.file.opencode/tui/plugin.js exists
+PASS doctor.file.opencode/tui/status.js exists
+PASS doctor.file.opencode/tui/compose.js exists
+PASS doctor.file.opencode/tui/compose-dialog.js exists
+PASS doctor.file.opencode/tui/suggest.js exists
+PASS doctor.file.opencode/tui/runtime.js exists
+PASS doctor.file.opencode/install-tui.mjs exists
+PASS doctor.file.examples/board.example.json exists
+PASS doctor.file.examples/chief-state-regression.example.json exists
+PASS doctor.file.README.md exists
+PASS doctor.file.LICENSE exists
+PASS doctor.file..pstack/evidence.yml exists
+PASS doctor.file.enforce/evidence-check.mjs exists
+PASS doctor.file..github/workflows/evidence.yml exists
+PASS doctor.file..github/pull_request_template.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/SKILL.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/features/README.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/features/opencode-board.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/features/opencode-project-status-tui.md exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/scripts/checks.mjs exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/scripts/opencode-drive.mjs exists
+PASS doctor.file..agents/skills/verify-opencode-project-status/scripts/opencode-tui-drive.mjs exists
+PASS doctor.evidence-check.exec executable
+PASS doctor.evidence.strict evidence.yml strict true
+PASS doctor.workflow workflow runs evidence-check.mjs
+PASS doctor.no.personal-path src/ and opencode/ contain no /home/ path
+PASS doctor.scratch-outside scratch outside repo: /tmp/verify-opencode-project-status-20261222-compose-hijack
+PASS step:unit-tests exit=0
+PASS opencode.step.opencode-install expected exit 0, got 0
+PASS opencode.step.opencode-install-idempotent expected exit 0, got 0
+PASS opencode.step.opencode-upsert expected exit 0, got 0
+PASS opencode.step.opencode-list expected exit 0, got 0
+PASS opencode.step.opencode-update expected exit 0, got 0
+PASS opencode.step.opencode-command-notify expected exit 0, got 0
+PASS opencode.step.opencode-command-fallback expected exit 0, got 0
+PASS opencode.step.opencode-delete expected exit 0, got 0
+PASS opencode.step.opencode-error-unknown expected exit 0, got 0
+PASS opencode.step.opencode-error-delete-missing expected exit 0, got 0
+PASS opencode.step.opencode-error-subject expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-json expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-row expected exit 0, got 0
+PASS opencode.step.opencode-gate-missing expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-upsert expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-delete expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-nexttask-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-chief-list expected exit 0, got 0
+PASS opencode.step.opencode-uninstall expected exit 0, got 0
+PASS opencode.step.opencode-uninstall-idempotent expected exit 0, got 0
+PASS opencode.plugin.registration installed OpenCode plugin registered project_status tool and project-status command
+PASS opencode.install.layout install copied plugin and shared board helper into temp config dir
+PASS opencode.install.idempotent second install run reported unchanged files
+PASS opencode.upsert.output installed OpenCode plugin returned created row text and details
+PASS opencode.list.output installed OpenCode plugin list output shows the persisted row
+PASS opencode.update.output installed OpenCode plugin update output shows edited row with owner preserved
+PASS opencode.delete.output installed OpenCode plugin delete output shows removed row
+PASS opencode.upsert.board opencode-board-after-upsert.json matches expected canonical row
+PASS opencode.update.board opencode-board-after-update.json preserves owner and nextId while updating fields
+PASS opencode.delete.board opencode-board-after-delete.json has no rows and keeps nextId
+PASS opencode.file.mode.0600 board file mode 600
+PASS opencode.parent.mode.0700 board dir mode 700
+PASS opencode.board.atomic.clean board directory contains only board.json after atomic writes
+PASS opencode.command.notify command notified rendered board when ctx.ui.notify exists
+PASS opencode.command.fallback command printed rendered board when ctx.ui.notify is absent
+PASS opencode.error.unknown unknown action rejected with explicit error
+PASS opencode.error.delete-missing deleting a missing row rejected with explicit error
+PASS opencode.error.subject blank subject rejected with explicit error
+PASS opencode.error.invalid-json invalid board JSON rejected and file left unmutated
+PASS opencode.error.invalid-row invalid row rejected and file left unmutated
+PASS opencode.error.no-mutation validation errors left the main board unchanged
+PASS opencode.gating.missing missing chief.json silently no-ops and writes no board
+PASS opencode.gating.mismatch mismatched chief.json silently no-ops, writes no board, and stays read-only
+PASS opencode.gating.command mismatched chief.json command silently no-ops without notify
+PASS opencode.gating.real-fixture real-shaped fixture has live chief.sessionId plus ended/nextTask session ids
+PASS opencode.gating.real-ended-list shadow session id from ended[] silently no-ops on list
+PASS opencode.gating.real-ended-upsert shadow session id from ended[] silently no-ops on upsert
+PASS opencode.gating.real-ended-delete shadow session id from ended[] silently no-ops on delete
+PASS opencode.gating.real-ended-command shadow session id from ended[] command silently no-ops without notify
+PASS opencode.gating.real-nexttask nextTask session id silently no-ops on list
+PASS opencode.gating.real-ended.no-write real-shaped chief.json stayed read-only and denied calls left seeded board unchanged
+PASS opencode.gating.real-chief live chief.sessionId from real-shaped chief.json still authorizes tool
+PASS opencode.real-runtime.attempt real OpenCode isolated runtime attempted (exit 1); see opencode-real-runtime logs
+PASS opencode.uninstall.clean uninstall removed only installed plugin/helper and left unrelated, omp, and Pi files untouched
+PASS opencode.uninstall.idempotent second uninstall run reported absent files
+PASS opencode-tui.step.opencode-tui-install expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-install-idempotent expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-drive expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall-idempotent expected exit 0, got 0
+PASS opencode-tui.install.layout install created only the opencode-project-status TUI directory/files with 0600 files in 0700 dir and rewritten helper import; server/unrelated files remain
+PASS opencode-tui.install.idempotent second TUI install run reported unchanged files
+PASS opencode-tui.plugin.registration installed TUI plugin registered sidebar.content/app slots and toggle keymap command through fake TUI host
+PASS opencode-tui.compose.command compose command registered as a global palette keymap command with a distinct free keybind
+PASS opencode-tui.sidebar.integration project board rendered in default sidebar content, auto-showed on session routes, returned after host <leader>b hide/show and <leader>d toggle, and compose worked with the sidebar hidden
+PASS opencode-tui.sidebar.slot-source installed TUI plugin claims sidebar.content and never opens a custom session.panel
+PASS opencode-tui.panel.render panel rendered styled white header/count, no divider line, category headings, sequentially renumbered #index name lines with muted detail, collapsed newlines, excluded deleted/archived operations rows, and used blank lines only after the header and between category groups
+PASS opencode-tui.panel.categories categories rendered in Apps -> Homelab -> Dev Tooling order, operations rows hidden from display and header count, and no per-row blank spacer
+PASS opencode-tui.panel.style styled JSX tree used host theme tokens for white bold header and category headings, no divider, tone glyphs, white plain name lines, and slightly greyed muted detail with no per-segment row bold, and hanging indent
+PASS opencode-tui.panel.theme.fallback missing theme rendered the same header/heading bold hierarchy and plain item lines without hardcoded colors
+PASS opencode-tui.panel.wrap.spacing fake-host drive printed wrapped name/detail rows with hanging indent, tone glyphs, and blank lines only between category groups to the visual proof log
+PASS opencode-tui.panel.width narrow width capped overflowing rows with ellipsis within content width while keeping short rows intact, hanging indents, sequentially renumbered rows, clean spacing, reactive re-widen, and no render without a session id
+PASS opencode-tui.panel.empty.malformed missing board showed safe empty view and malformed board showed safe unavailable view with header/blank spacing and no divider or trailing spaces
+PASS opencode-tui.panel.refresh mounted panel refreshed reactively on board file change and on session route change with styled header and category-row layout
+PASS opencode-tui.compose.select.dispatch compose dialog select chose a visible row, prompted for its own input, sent subject/status/description plus input to session.prompt with queue delivery, never called session.generate, and recorded metadata.lastDispatch without clobbering row fields
+PASS opencode-tui.compose.arg.dispatch compose row-id argument selected the row without a select dialog and preserved existing fields and metadata
+PASS opencode-tui.compose.cancel.empty compose cancel and blank input showed info toasts and never called session.prompt or session.generate
+PASS opencode-tui.compose.unmatched.warning compose warned with the unmatched select value instead of silently cancelling or sending
+PASS opencode-tui.compose.nodialog.error compose showed an error toast when the host offered neither select nor prompt dialogs
+PASS opencode-tui.compose.nosession compose on a non-session route showed a warning toast and never opened a dialog or sent
+PASS opencode-tui.compose.error.unchanged compose session.prompt error showed an error toast, never fell back to session.generate, and left the board unchanged
+PASS opencode-tui.compose.nopromptapi.error compose without session.prompt showed an error toast, did not fall back to session.generate, and left the board unchanged
+PASS opencode-tui.compose.prompt.fallback compose fell back to a validated row-id prompt when dialog.select was unavailable and sent via session.prompt
+PASS opencode-tui.compose.suggestions compose dialog suggestions requested the session model with row context and draft, rendered ghost text at the cursor via the app overlay and modal layer, accepted Tab into the editor, and sent the accepted text through session.prompt
+PASS opencode-tui.compose.dialog custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, submitted only from the textarea Enter handler, ignored host dialog.prompt.submit, interrupted without sending or clearing the host Moshi dialog on external close, made old handlers inert after a host dialog stacked on top, stripped a Moshi content burst and blocked its Enter with an info toast and no send, and sent only the owner draft on the next Enter
+PASS opencode-tui.board.modes canonical board writes kept 0600 file in 0700 parent; malformed fixture stayed unchanged
+PASS opencode-tui.uninstall.clean uninstall removed only its own TUI files/dir and left server plugin/helper, unrelated TUI plugin, and Pi/omp sentinels untouched
+PASS opencode-tui.uninstall.idempotent second TUI uninstall run reported absent files
+PASS visual.capture.step capture-proof exit 0
+PASS visual.sidebar.capture.step sidebar render exit 0, capture exit 0
+PASS visual.hijack.capture.step hijack capture exit 0
+PASS visual.summary summary size 49752
+PASS visual.png png size 1514594, magic 89504e470d0a1a0a
+PASS visual.sidebar.png sidebar png size 260056, magic 89504e470d0a1a0a
+PASS visual.hijack.png hijack png size 171717, magic 89504e470d0a1a0a
+PASS visual.sidebar.content sidebar board render covers live widths 28 (usable 26) and 34 (usable 32), shows legacy host re-wrap extra lines before and divider-free white-heading/muted-detail truncated lines after, plus the compose dialog hijack guard and content-burst journeys when driven
+PASS visual.index visual-proof/index.md documents all captures

@@ -1,0 +1,615 @@
+opencode-project-status verification run 20261222-compose-hijack
+captured 2026-12-22T00:04:10Z
+
+== environment / doctor ==
+run_id=20261222-compose-hijack
+root=<owner-home>/Work/opencode-project-status
+node=v26.13.1
+opencode=/usr/sbin/opencode
+capture_proof=<owner-home>/.agents/pstack/enforce/capture-proof
+PASS doctor.node Node >= 22 (v26.13.1)
+PASS doctor.capture-proof <owner-home>/.agents/pstack/enforce/capture-proof executable
+PASS doctor.evidence.strict evidence.yml strict true
+PASS doctor.workflow workflow runs evidence-check.mjs
+PASS doctor.no.personal-path src/ and opencode/ contain no /home/ path
+PASS doctor.scratch-outside scratch outside repo: /tmp/verify-opencode-project-status-20261222-compose-hijack
+doctor failed=0
+
+== steps (exit and command) ==
+timestamp	step	exit	command
+2026-12-22T00:04:06Z	unit-tests	0	npm --prefix <owner-home>/Work/opencode-project-status test
+2026-12-22T00:04:06Z	opencode-install	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-install-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-upsert	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-list	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-update	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-command-notify	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-command-fallback	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-delete	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-error-unknown	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:06Z	opencode-error-delete-missing	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-error-subject	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-error-invalid-json	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-error-invalid-row	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-missing	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-mismatch	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-mismatch-command	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-real-ended-list	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-real-ended-upsert	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-real-ended-delete	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-real-ended-command	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:07Z	opencode-gate-real-nexttask-list	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:08Z	opencode-gate-real-chief-list	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:08Z	opencode-real-runtime	1	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:08Z	opencode-uninstall	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:08Z	opencode-uninstall-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/home XDG...
+2026-12-22T00:04:08Z	opencode-tui-install	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/home...
+2026-12-22T00:04:08Z	opencode-tui-install-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/home...
+2026-12-22T00:04:09Z	opencode-tui-drive	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/home...
+2026-12-22T00:04:09Z	opencode-tui-uninstall	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/home...
+2026-12-22T00:04:09Z	opencode-tui-uninstall-idempotent	0	env HOME=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/home...
+2026-12-22T00:04:10Z	visual-sidebar-render	0	node <owner-home>/Work/opencode-project-status/.agents/skills/verify-opencode-pro...
+
+== unit tests (tail) ==
+✔ width policy caps detail/name lines with ellipsis below 36 and preserves all content at 36+ (1.198125ms)
+✔ truncated detail breaks at the last clause or word boundary before the ellipsis (0.24548ms)
+✔ short names never truncate and long names wrap at most two lines then ellipsis below 36 (0.638209ms)
+✔ pathological width matrix keeps every line within usable width with no divider (6.428966ms)
+ℹ tests 69
+ℹ suites 0
+ℹ pass 69
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2575.243432
+
+== key assertions (127 passed, 0 failed) ==
+PASS doctor.node Node >= 22 (v26.13.1)
+PASS doctor.capture-proof <owner-home>/.agents/pstack/enforce/capture-proof executable
+PASS doctor.evidence.strict evidence.yml strict true
+PASS doctor.workflow workflow runs evidence-check.mjs
+PASS doctor.no.personal-path src/ and opencode/ contain no /home/ path
+PASS doctor.scratch-outside scratch outside repo: /tmp/verify-opencode-project-status-20261222-compose-hijack
+PASS step:unit-tests exit=0
+PASS opencode.step.opencode-install expected exit 0, got 0
+PASS opencode.step.opencode-install-idempotent expected exit 0, got 0
+PASS opencode.step.opencode-upsert expected exit 0, got 0
+PASS opencode.step.opencode-list expected exit 0, got 0
+PASS opencode.step.opencode-update expected exit 0, got 0
+PASS opencode.step.opencode-command-notify expected exit 0, got 0
+PASS opencode.step.opencode-command-fallback expected exit 0, got 0
+PASS opencode.step.opencode-delete expected exit 0, got 0
+PASS opencode.step.opencode-error-unknown expected exit 0, got 0
+PASS opencode.step.opencode-error-delete-missing expected exit 0, got 0
+PASS opencode.step.opencode-error-subject expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-json expected exit 0, got 0
+PASS opencode.step.opencode-error-invalid-row expected exit 0, got 0
+PASS opencode.step.opencode-gate-missing expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch expected exit 0, got 0
+PASS opencode.step.opencode-gate-mismatch-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-upsert expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-delete expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-ended-command expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-nexttask-list expected exit 0, got 0
+PASS opencode.step.opencode-gate-real-chief-list expected exit 0, got 0
+PASS opencode.step.opencode-uninstall expected exit 0, got 0
+PASS opencode.step.opencode-uninstall-idempotent expected exit 0, got 0
+PASS opencode.plugin.registration installed OpenCode plugin registered project_status tool and project-status command
+PASS opencode.install.layout install copied plugin and shared board helper into temp config dir
+PASS opencode.install.idempotent second install run reported unchanged files
+PASS opencode.upsert.output installed OpenCode plugin returned created row text and details
+PASS opencode.list.output installed OpenCode plugin list output shows the persisted row
+PASS opencode.update.output installed OpenCode plugin update output shows edited row with owner preserved
+PASS opencode.delete.output installed OpenCode plugin delete output shows removed row
+PASS opencode.upsert.board opencode-board-after-upsert.json matches expected canonical row
+PASS opencode.update.board opencode-board-after-update.json preserves owner and nextId while updating fields
+PASS opencode.delete.board opencode-board-after-delete.json has no rows and keeps nextId
+PASS opencode.file.mode.0600 board file mode 600
+PASS opencode.parent.mode.0700 board dir mode 700
+PASS opencode.board.atomic.clean board directory contains only board.json after atomic writes
+PASS opencode.command.notify command notified rendered board when ctx.ui.notify exists
+PASS opencode.command.fallback command printed rendered board when ctx.ui.notify is absent
+PASS opencode.error.unknown unknown action rejected with explicit error
+PASS opencode.error.delete-missing deleting a missing row rejected with explicit error
+PASS opencode.error.subject blank subject rejected with explicit error
+PASS opencode.error.invalid-json invalid board JSON rejected and file left unmutated
+PASS opencode.error.invalid-row invalid row rejected and file left unmutated
+PASS opencode.error.no-mutation validation errors left the main board unchanged
+PASS opencode.gating.missing missing chief.json silently no-ops and writes no board
+PASS opencode.gating.mismatch mismatched chief.json silently no-ops, writes no board, and stays read-only
+PASS opencode.gating.command mismatched chief.json command silently no-ops without notify
+PASS opencode.gating.real-fixture real-shaped fixture has live chief.sessionId plus ended/nextTask session ids
+PASS opencode.gating.real-ended-list shadow session id from ended[] silently no-ops on list
+PASS opencode.gating.real-ended-upsert shadow session id from ended[] silently no-ops on upsert
+PASS opencode.gating.real-ended-delete shadow session id from ended[] silently no-ops on delete
+PASS opencode.gating.real-ended-command shadow session id from ended[] command silently no-ops without notify
+PASS opencode.gating.real-nexttask nextTask session id silently no-ops on list
+PASS opencode.gating.real-ended.no-write real-shaped chief.json stayed read-only and denied calls left seeded board unchanged
+PASS opencode.gating.real-chief live chief.sessionId from real-shaped chief.json still authorizes tool
+PASS opencode.real-runtime.attempt real OpenCode isolated runtime attempted (exit 1); see opencode-real-runtime logs
+PASS opencode.uninstall.clean uninstall removed only installed plugin/helper and left unrelated, omp, and Pi files untouched
+PASS opencode.uninstall.idempotent second uninstall run reported absent files
+PASS opencode-tui.step.opencode-tui-install expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-install-idempotent expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-drive expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall expected exit 0, got 0
+PASS opencode-tui.step.opencode-tui-uninstall-idempotent expected exit 0, got 0
+PASS opencode-tui.install.layout install created only the opencode-project-status TUI directory/files with 0600 files in 0700 dir and rewritten helper import; server/unrelated files remain
+PASS opencode-tui.install.idempotent second TUI install run reported unchanged files
+PASS opencode-tui.plugin.registration installed TUI plugin registered sidebar.content/app slots and toggle keymap command through fake TUI host
+PASS opencode-tui.compose.command compose command registered as a global palette keymap command with a distinct free keybind
+PASS opencode-tui.sidebar.integration project board rendered in default sidebar content, auto-showed on session routes, returned after host <leader>b hide/show and <leader>d toggle, and compose worked with the sidebar hidden
+PASS opencode-tui.sidebar.slot-source installed TUI plugin claims sidebar.content and never opens a custom session.panel
+PASS opencode-tui.panel.render panel rendered styled white header/count, no divider line, category headings, sequentially renumbered #index name lines with muted detail, collapsed newlines, excluded deleted/archived operations rows, and used blank lines only after the header and between category groups
+PASS opencode-tui.panel.categories categories rendered in Apps -> Homelab -> Dev Tooling order, operations rows hidden from display and header count, and no per-row blank spacer
+PASS opencode-tui.panel.style styled JSX tree used host theme tokens for white bold header and category headings, no divider, tone glyphs, white plain name lines, and slightly greyed muted detail with no per-segment row bold, and hanging indent
+PASS opencode-tui.panel.theme.fallback missing theme rendered the same header/heading bold hierarchy and plain item lines without hardcoded colors
+PASS opencode-tui.panel.wrap.spacing fake-host drive printed wrapped name/detail rows with hanging indent, tone glyphs, and blank lines only between category groups to the visual proof log
+PASS opencode-tui.panel.width narrow width capped overflowing rows with ellipsis within content width while keeping short rows intact, hanging indents, sequentially renumbered rows, clean spacing, reactive re-widen, and no render without a session id
+PASS opencode-tui.panel.empty.malformed missing board showed safe empty view and malformed board showed safe unavailable view with header/blank spacing and no divider or trailing spaces
+PASS opencode-tui.panel.refresh mounted panel refreshed reactively on board file change and on session route change with styled header and category-row layout
+PASS opencode-tui.compose.select.dispatch compose dialog select chose a visible row, prompted for its own input, sent subject/status/description plus input to session.prompt with queue delivery, never called session.generate, and recorded metadata.lastDispatch without clobbering row fields
+PASS opencode-tui.compose.arg.dispatch compose row-id argument selected the row without a select dialog and preserved existing fields and metadata
+PASS opencode-tui.compose.cancel.empty compose cancel and blank input showed info toasts and never called session.prompt or session.generate
+PASS opencode-tui.compose.unmatched.warning compose warned with the unmatched select value instead of silently cancelling or sending
+PASS opencode-tui.compose.nodialog.error compose showed an error toast when the host offered neither select nor prompt dialogs
+PASS opencode-tui.compose.nosession compose on a non-session route showed a warning toast and never opened a dialog or sent
+PASS opencode-tui.compose.error.unchanged compose session.prompt error showed an error toast, never fell back to session.generate, and left the board unchanged
+PASS opencode-tui.compose.nopromptapi.error compose without session.prompt showed an error toast, did not fall back to session.generate, and left the board unchanged
+PASS opencode-tui.compose.prompt.fallback compose fell back to a validated row-id prompt when dialog.select was unavailable and sent via session.prompt
+PASS opencode-tui.compose.suggestions compose dialog suggestions requested the session model with row context and draft, rendered ghost text at the cursor via the app overlay and modal layer, accepted Tab into the editor, and sent the accepted text through session.prompt
+PASS opencode-tui.compose.dialog custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, submitted only from the textarea Enter handler, ignored host dialog.prompt.submit, interrupted without sending or clearing the host Moshi dialog on external close, made old handlers inert after a host dialog stacked on top, stripped a Moshi content burst and blocked its Enter with an info toast and no send, and sent only the owner draft on the next Enter
+PASS opencode-tui.board.modes canonical board writes kept 0600 file in 0700 parent; malformed fixture stayed unchanged
+PASS opencode-tui.uninstall.clean uninstall removed only its own TUI files/dir and left server plugin/helper, unrelated TUI plugin, and Pi/omp sentinels untouched
+PASS opencode-tui.uninstall.idempotent second TUI uninstall run reported absent files
+
+== OpenCode board plugin (installed layout / fake V2 host) ==
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/lib/omp-project-status/board.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/lib/omp-project-status/board-actions.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/plugins/omp-project-status.js
+config_dir=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/lib/omp-project-status/board.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/lib/omp-project-status/board-actions.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/plugins/omp-project-status.js
+config_dir=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Created row.
+#1 [pending] verify-opencode: initial state
+    created by installed OpenCode board plugin
+    Owner: owner-verify
+    Updated: 2026-12-22T00:04:06.347Z
+Board: /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/state/board.json (1 row)
+RESULT_DETAILS:
+{"action":"upsert","boardPath":"/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/state/board.json","created":true,"row":{"id":1,"subject":"verify-opencode: initial state","status":"pending","description":"created by installed OpenCode board plugin","owner":"owner-verify","metadata":{},"updatedAt":"2026-12-22T00:04:06.347Z"},"count":1,"updatedAt":"2026-12-22T00:04:06.347Z"}
+
+== OpenCode board JSON after upsert ==
+{
+  "version": 1,
+  "updatedAt": "2026-12-22T00:04:06.347Z",
+  "nextId": 2,
+  "rows": [
+    {
+      "id": 1,
+      "subject": "verify-opencode: initial state",
+      "status": "pending",
+      "description": "created by installed OpenCode board plugin",
+      "owner": "owner-verify",
+      "metadata": {},
+      "updatedAt": "2026-12-22T00:04:06.347Z"
+    }
+  ]
+}
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Updated row.
+#1 [blocked] verify-opencode: blocked state
+    updated by installed OpenCode board plugin
+    Owner: owner-verify
+    Updated: 2026-12-22T00:04:06.520Z
+Board: /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/state/board.json (1 row)
+RESULT_DETAILS:
+{"action":"upsert","boardPath":"/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/state/board.json","created":false,"row":{"id":1,"subject":"verify-opencode: blocked state","status":"blocked","description":"updated by installed OpenCode board plugin","owner":"owner-verify","metadata":{},"updatedAt":"2026-12-22T00:04:06.520Z"},"count":1,"updatedAt":"2026-12-22T00:04:06.520Z"}
+
+== OpenCode command notify ==
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+NOTIFY level=info
+Project status board (2 rows) - updated 2026-12-20T00:05:00.000Z
+Board: /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/command-board.json
+#1 [pending] example: current state
+    Waiting on review; next step is to merge after checks pass.
+    Updated: 2026-12-20T00:02:00.000Z
+#2 [pending] other: queued
+    Next step after example lands.
+    Owner: team
+    Updated: 2026-12-20T00:02:00.000Z
+COMMAND_RETURNED:
+Project status board (2 rows) - updated 2026-12-20T00:05:00.000Z
+Board: /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/command-board.json
+#1 [pending] example: current state
+    Waiting on review; next step is to merge after checks pass.
+    Updated: 2026-12-20T00:02:00.000Z
+#2 [pending] other: queued
+    Next step after example lands.
+    Owner: team
+    Updated: 2026-12-20T00:02:00.000Z
+
+== OpenCode gating (missing/mismatched chief.json) ==
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+
+== OpenCode gating regression (real-shaped chief.json: ended/nextTask ids denied, live Chief allowed) ==
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+COMMAND_RETURNED:
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+
+RESULT_DETAILS:
+null
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Project status board (2 rows) - updated 2026-12-20T00:05:00.000Z
+Board: /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/real-ended-board.json
+#1 [pending] example: current state
+    Waiting on review; next step is to merge after checks pass.
+    Updated: 2026-12-20T00:02:00.000Z
+#2 [pending] other: queued
+    Next step after example lands.
+    Owner: team
+    Updated: 2026-12-20T00:02:00.000Z
+RESULT_DETAILS:
+{"action":"list","boardPath":"/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/real-ended-board.json","count":2,"updatedAt":"2026-12-20T00:05:00.000Z","nextId":3,"rows":[{"id":1,"subject":"example: current state","status":"pending","description":"Waiting on review; next step is to merge after checks pass.","owner":"","metadata":{"source":"example"},"updatedAt":"2026-12-20T00:02:00.000Z"},{"id":2,"subject":"other: queued","status":"pending","description":"Next step after example lands.","owner":"team","metadata":{},"updatedAt":"2026-12-20T00:02:00.000Z"}]}
+
+== OpenCode uninstall ==
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/lib/omp-project-status/board.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/lib/omp-project-status/board-actions.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode/plugins/omp-project-status.js
+config_dir=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode/config/opencode
+
+== OpenCode TUI project-status plugin (installed layout / fake TUI host) ==
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose-dialog.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/suggest.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+created /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose-dialog.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/suggest.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+unchanged /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode
+PLUGIN_ID opencode-project-status
+SLOTS append=app,append=sidebar.content
+KEYMAP mode=global command=opencode-project-status.toggle bind=<leader>d palette=true
+AUTO_OPEN_HOME=[]
+SIDEBAR_AUTO_SHOW header="Project status · 7" session=verify-session-1
+HOST_SIDEBAR_OFF=hidden
+HOST_SIDEBAR_ON=restored
+TOGGLE_CLOSE=closed
+TOGGLE_OPEN=open
+ROUTE_SIDEBAR_SESSION=verify-session-2
+PANEL_TEXT_JSON=["Project status · 7","","Apps","✓ #1 Portstamp","  idle; main 34c42bc; PR #16 merged;","  verifier PASS; CI green","","Homelab","! #2 Dctlab","  blockers parked","","Dev Tooling","! #3 pstack-setup","  awaits approval","✓ #4 Injection Sentinel","  PASS/merged/green","● #5 verify-tui","  active row with a longer subject that","  wraps cleanly across lines","✗ #6 verify-tui","  blocked row","○ #7 plain","  subject"]
+PANEL_RENDER_BEGIN width=42
+Project status · 7
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #16 merged;
+  verifier PASS; CI green
+
+Homelab
+! #2 Dctlab
+  blockers parked
+
+Dev Tooling
+! #3 pstack-setup
+  awaits approval
+✓ #4 Injection Sentinel
+  PASS/merged/green
+● #5 verify-tui
+  active row with a longer subject that
+  wraps cleanly across lines
+✗ #6 verify-tui
+  blocked row
+○ #7 plain
+  subject
+PANEL_RENDER_END
+CATEGORY_ORDER=Apps,Homelab,Dev Tooling
+OPERATIONS_HIDDEN=Reminders,Chief runtime
+PANEL_STYLE_JSON={"headerFg":"#e0e0e1","headerBold":true,"noDivider":true,"glyphs":{"success":"✓","warning":"!","active":"●","error":"✗","neutral":"○"},"categoryFg":"#e0e0e1","categoryBold":true,"boldNodeCount":4,"rowBoldNodeCount":0,"firstRow":{"glyphFg":"#aad482","glyphBold":false,"nameBold":false,"nameFg":"#e0e0e1","detailFg":"#9398a2"},"continuationIndent":2}
+STYLE_THEME header=#e0e0e1 name=#e0e0e1 detail=#9398a2 success=#aad482 warning=#f5a742 active=#68d0dd error=#e8828b neutral=#9398a2
+STYLE_ROLES header=base+bold category=base+bold glyph=tone+plain name=base+plain detail=muted continuation=2-space-indent
+STYLE_BOLD_NODES total=4 row=0
+NARROW_TEXT_JSON=["Project s…","","Apps","✓ #1","  Portsta…","  idle; …","","Homelab","! #2","  Dctlab","  blocker…","","Dev","Tooling","! #3","  pstack-…","  awaits …","✓ #4","  Injecti…","  PASS/me…","● #5","  verify-…","  active …","✗ #6","  verify-…","  blocked…","○ #7 plain","  subject"]
+NARROW_MAX=10
+NARROW_RENDER_BEGIN width=12
+Project s…
+
+Apps
+✓ #1
+  Portsta…
+  idle; …
+
+Homelab
+! #2
+  Dctlab
+  blocker…
+
+Dev
+Tooling
+! #3
+  pstack-…
+  awaits …
+✓ #4
+  Injecti…
+  PASS/me…
+● #5
+  verify-…
+  active …
+✗ #6
+  verify-…
+  blocked…
+○ #7 plain
+  subject
+NARROW_RENDER_END
+REWIDEN_MATCH=true
+MISSING_THEME_TEXT_JSON=["Project status · 7","","Apps","✓ #1 Portstamp","  idle; main 34c42bc; PR #16 merged;","  verifier PASS; CI green","","Homelab","! #2 Dctlab","  blockers parked","","Dev Tooling","! #3 pstack-setup","  awaits approval","✓ #4 Injection Sentinel","  PASS/merged/green","● #5 verify-tui","  active row with a longer subject that","  wraps cleanly across lines","✗ #6 verify-tui","  blocked row","○ #7 plain","  subject"]
+MISSING_THEME_COLORS_JSON=[]
+MISSING_THEME_OK=true
+NO_SESSION_TEXT_JSON=[]
+MISSING_TEXT_JSON=["Project status · 0","","No active rows."]
+MALFORMED_TEXT_JSON=["Project status · 0","","Project status unavailable","Board file is malformed."]
+REFRESH_BEFORE_JSON=["Project status · 1","","Dev Tooling","! #1 refresh","  before"]
+REFRESH_AFTER_JSON=["Project status · 2","","Dev Tooling","● #1 refresh","  after","! #2 refresh","  added"]
+SESSION_REFRESH_BEFORE_JSON=["Project status · 1","","Dev Tooling","! #1 session","  before"]
+SESSION_REFRESH_AFTER_JSON=["Project status · 1","","Dev Tooling","! #1 session","  after"]
+COMPOSE_COMMAND id=opencode-project-status.compose title=Compose from project status group=Project bind=<leader>v palette=true
+COMPOSE_WITH_SIDEBAR_HIDDEN=true
+COMPOSE_SEND_API method=session.prompt delivery=queue generateCalls=0
+COMPOSE_SELECT_JSON={"result":{"ok":true,"rowId":2,"subject":"compose-beta: active work","sessionID":"verify-session-compose","prompt":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port"},"selectCalls":[{"title":"Project status: compose","placeholder":"Select a project row","options":[{"value":"1","title":"#1 compose-alpha: waiting"},{"value":"2","title":"#2 compose-beta: active work"}]}],"promptCalls":[{"title":"compose-beta: active work","placeholder":"What do you want to do with this project?"}],"sessionPromptCalls":[{"sessionID":"verify-session-compose","text":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Project status","message":"Sent to session verify-session-compose and updated row #2 compose-beta: active work.","variant":"success"}]}
+COMPOSE_BOARD_JSON={"version":1,"updatedAt":"2026-12-22T00:04:09.202Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes"},"updatedAt":null},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{"lastDispatch":{"at":"2026-12-22T00:04:09.202Z","sessionID":"verify-session-compose"}},"updatedAt":"2026-12-22T00:04:09.202Z"},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}
+COMPOSE_ARG_JSON={"result":{"ok":true,"rowId":1,"subject":"compose-alpha: waiting","sessionID":"verify-session-compose","prompt":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch"},"selectCalls":[{"title":"Project status: compose","placeholder":"Select a project row","options":[{"value":"1","title":"#1 compose-alpha: waiting"},{"value":"2","title":"#2 compose-beta: active work"}]}],"promptCalls":[{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"}],"sessionPromptCalls":[{"sessionID":"verify-session-compose","text":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\narg dispatch","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Project status","message":"Sent to session verify-session-compose and updated row #1 compose-alpha: waiting.","variant":"success"}],"board":{"version":1,"updatedAt":"2026-12-22T00:04:09.206Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes","lastDispatch":{"at":"2026-12-22T00:04:09.206Z","sessionID":"verify-session-compose"}},"updatedAt":"2026-12-22T00:04:09.206Z"},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{"lastDispatch":{"at":"2026-12-22T00:04:09.202Z","sessionID":"verify-session-compose"}},"updatedAt":"2026-12-22T00:04:09.202Z"},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_CANCEL_JSON={"cancelResult":{"ok":false,"reason":"cancelled"},"emptyResult":{"ok":false,"reason":"empty-input"},"promptCalls":[{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"},{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"}],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"Compose cancelled.","variant":"info"},{"title":"Project status","message":"Nothing to send.","variant":"info"}]}
+COMPOSE_UNMATCHED_JSON={"result":{"ok":false,"reason":"row-not-found"},"selectCalls":[{"title":"Project status: compose","placeholder":"Select a project row","options":[{"value":"1","title":"#1 compose-alpha: waiting"},{"value":"2","title":"#2 compose-beta: active work"}]}],"promptCalls":[],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"Selected project row value \"99\" does not match any row.","variant":"warning"}],"boardUnchanged":true}
+COMPOSE_NODIALOG_JSON={"result":{"ok":false,"reason":"no-dialog"},"selectCalls":[],"promptCalls":[],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"The TUI host does not offer a dialog selection prompt.","variant":"error"}]}
+COMPOSE_NOSESSION_JSON={"result":{"ok":false,"reason":"no-session"},"promptCalls":[],"selectCalls":[],"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Project status","message":"Open a session to compose from project status.","variant":"warning"}]}
+COMPOSE_ERROR_BOARD_UNCHANGED=true
+COMPOSE_ERROR_JSON={"result":{"ok":false,"reason":"prompt-api-error"},"sessionPromptCalls":[{"sessionID":"verify-session-compose-error","text":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\nwill fail","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Compose failed","message":"simulated provider failure","variant":"error"}],"board":{"version":1,"updatedAt":"2026-12-21T00:00:00.000Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes"},"updatedAt":null},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{},"updatedAt":null},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_FALLBACK_JSON={"result":{"ok":true,"rowId":1,"subject":"compose-alpha: waiting","sessionID":"verify-session-compose-fallback","prompt":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\nfallback input"},"promptCalls":[{"title":"Project row id","placeholder":"#1 compose-alpha: waiting | #2 compose-beta: active work"},{"title":"compose-alpha: waiting","placeholder":"What do you want to do with this project?"}],"selectCalls":[],"sessionPromptCalls":[{"sessionID":"verify-session-compose-fallback","text":"compose-alpha: waiting\nStatus: pending\nalpha detail\n\nfallback input","delivery":"queue"}],"generateCalls":[],"toasts":[{"title":"Project status","message":"Sent to session verify-session-compose-fallback and updated row #1 compose-alpha: waiting.","variant":"success"}],"board":{"version":1,"updatedAt":"2026-12-22T00:04:09.217Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes","lastDispatch":{"at":"2026-12-22T00:04:09.217Z","sessionID":"verify-session-compose-fallback"}},"updatedAt":"2026-12-22T00:04:09.217Z"},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{},"updatedAt":null},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_NOPROMPTAPI_BOARD_UNCHANGED=true
+COMPOSE_NOPROMPTAPI_JSON={"result":{"ok":false,"reason":"no-prompt-api"},"sessionPromptCalls":[],"generateCalls":[],"toasts":[{"title":"Compose failed","message":"The session prompt API is unavailable.","variant":"error"}],"board":{"version":1,"updatedAt":"2026-12-21T00:00:00.000Z","nextId":4,"rows":[{"id":1,"subject":"compose-alpha: waiting","status":"pending","description":"alpha detail","owner":"owner-a","metadata":{"source":"fixture","keep":"yes"},"updatedAt":null},{"id":2,"subject":"compose-beta: active work","status":"active","description":"beta detail","owner":"","metadata":{},"updatedAt":null},{"id":3,"subject":"compose-gamma: archived","status":"archived","description":"","owner":"","metadata":{},"updatedAt":null}]}}
+COMPOSE_SUGGEST_REQUEST model=verify-provider/verify-model variant=fast promptHasRowContext=true promptHasDraft=true
+COMPOSE_SUGGEST_GHOST text=" port" left=17 top=8 fg=#9398a2 layerEnabled=true
+COMPOSE_SUGGEST_ACCEPT text="finish the beta port" ghostHidden=true layerEnabled=false
+COMPOSE_SUGGEST_JSON={"model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"},"promptHasRowContext":true,"promptHasDraft":true,"ghost":{"text":" port","left":17,"top":8,"fg":"#9398a2","layerEnabled":true,"mode":"modal","priority":10,"tabBind":"tab"},"accepted":{"editorText":"finish the beta port","ghostHidden":true,"layerEnabled":false},"result":{"ok":true,"rowId":2,"subject":"compose-beta: active work","sessionID":"verify-session-compose-suggest","prompt":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port"},"sessionPromptCalls":[{"sessionID":"verify-session-compose-suggest","text":"compose-beta: active work\nStatus: active\nbeta detail\n\nfinish the beta port","delivery":"queue"}],"generateCalls":0,"experimentalGenerateCalls":[{"prompt":"Continue a draft message a developer is typing to their AI coding agent.\nProject row context:\nSubject: compose-beta: active work\nStatus: active\nDescription: beta detail\n\nDraft:\nfinish the beta\n\nContinue the draft naturally in the same language and tone as the draft.\nReply with only the continuation text that comes after the draft, one line, at most 40 words.\nDo not repeat the draft. Reply NONE if nothing fits.","model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"}}]}
+COMPOSE_DIALOG_OPEN showCalls=1 focused=true clearCalls=0
+COMPOSE_DIALOG_TAB text="finish the beta port now" ghostHidden=true layerEnabled=false textareaMounted=true
+COMPOSE_DIALOG_WORD text="finish the beta port " remainder="now" layerEnabled=true
+COMPOSE_DIALOG_ESC cleared=0 dialogOpen=true layerEnabled=false textareaMounted=true
+COMPOSE_DIALOG_SPACE cleared=0 dialogOpen=true layerEnabled=false textareaMounted=true
+COMPOSE_DIALOG_ENTER ok=true delivery=queue sentTail="finish the beta port" generateCalls=0
+COMPOSE_DIALOG_JSON={"rootFlexDirection":"column","textarea":{"height":1,"wrapMode":"none","focused":true},"ghost":{"text":" port now","left":55,"top":7,"relativeRootX":20,"relativeRootY":5},"tab":{"text":"finish the beta port now","ghostHidden":true,"layerEnabled":false,"textareaMounted":true},"word":{"text":"finish the beta port ","remainder":"now","layerEnabledAfterDismiss":false},"escape":{"cleared":0,"dialogOpen":true,"textareaMounted":true},"space":{"cleared":0,"dialogOpen":true,"layerEnabled":false,"textareaMounted":true,"staticChildrenMounted":true},"enter":{"ok":true,"delivery":"queue","sentTail":"finish the beta port","generateCalls":0,"clearCalls":1},"experimentalGenerateCalls":[{"prompt":"Continue a draft message a developer is typing to their AI coding agent.\nProject row context:\nSubject: compose-beta: active work\nStatus: active\nDescription: beta detail\n\nDraft:\nfinish the beta\n\nContinue the draft naturally in the same language and tone as the draft.\nReply with only the continuation text that comes after the draft, one line, at most 40 words.\nDo not repeat the draft. Reply NONE if nothing fits.","model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"}},{"prompt":"Continue a draft message a developer is typing to their AI coding agent.\nProject row context:\nSubject: compose-beta: active work\nStatus: active\nDescription: beta detail\n\nDraft:\nfinish the beta\n\nContinue the draft naturally in the same language and tone as the draft.\nReply with only the continuation text that comes after the draft, one line, at most 40 words.\nDo not repeat the draft. Reply NONE if nothing fits.","model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"}},{"prompt":"Continue a draft message a developer is typing to their AI coding agent.\nProject row context:\nSubject: compose-beta: active work\nStatus: active\nDescription: beta detail\n\nDraft:\nfinish the beta\n\nContinue the draft naturally in the same language and tone as the draft.\nReply with only the continuation text that comes after the draft, one line, at most 40 words.\nDo not repeat the draft. Reply NONE if nothing fits.","model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"}},{"prompt":"Continue a draft message a developer is typing to their AI coding agent.\nProject row context:\nSubject: compose-beta: active work\nStatus: active\nDescription: beta detail\n\nDraft:\nfinish the beta \n\nContinue the draft naturally in the same language and tone as the draft.\nReply with only the continuation text that comes after the draft, one line, at most 40 words.\nDo not repeat the draft. Reply NONE if nothing fits.","model":{"providerID":"verify-provider","id":"verify-model","variant":"fast"}}]}
+COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=interrupted draft="finish the beta" draft_kept=true clear_calls=1
+COMPOSE_DIALOG_HIJACK_STACK old_handlers_inert=true sent_on_moshi=0 toast_unchanged=true dialog_on_top="Moshi prompt"
+COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send." clear_calls=0
+COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=true sentTail="hello" hijack_sent=false clear_calls=1
+COMPOSE_DIALOG_HIJACK_JSON={"injected":{"ownerDraft":"hello","restoredDraft":"hello","sentOnMoshi":0,"blockedToast":"Incoming message while composing - draft kept; press Enter again to send.","blockedVariant":"info","clearDelta":0},"ownerEnter":{"ok":true,"sentTail":"hello","hijackSent":false,"clearCalls":1}}
+DRIVE_OK
+
+== sidebar board render (synthetic fixture, live widths 28 and 34, before/after) ==
+opencode-project-status sidebar board style/overflow proof (synthetic fixture)
+source: opencode/tui/status.js buildPanelModel + statusLines
+live pane widths: 28 (usable 26) and 34 (usable 32); board ids in fixture: 1,9,6,3,7,10,11,12
+BEFORE = legacy fixed-width 42-column model with old divider re-wrapped by the host text nodes (double wrap, stray lines, split divider)
+AFTER = current model: no divider line, hard-wrapped to usable width, clause-boundary ellipsis on capped detail/name lines
+style AFTER = header white(base)+bold, headings white(base)+bold, glyph=tone, name white(base)+plain, detail slightly greyed(muted)
+
+=== width 28 (usableWidth=26) BEFORE legacy host re-wrap ===
+Project status · 8
+──────────────────────────
+──────────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #
+16 merged;
+  verifier PASS; CI green
+✗ #2 Goalie
+  CVE bump PR merged; main
+ 7749039; PR
+  CI green; main trusted-i
+mage red on
+  musl base CVE only
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer
+ subject that
+  wraps cleanly across lin
+es and keeps
+  verification/artifacts/2
+0261222-sideba
+  r-overflow/visual-proof/
+index.md
+  intact
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+before_reflow_extra_lines=8
+
+=== width 28 (usableWidth=26) AFTER current model ===
+Project status · 8
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR
+  #16 merged; verifier …
+✗ #2 Goalie
+  CVE bump PR merged; main
+  7749039; PR CI green; …
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer
+  subject that wraps …
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+max_line_length=26 max_allowed=26 truncated_blocks=3 divider=none style=header:base+bold,headings:base+bold,names:base,detail:muted
+blocks=Apps:#1(id=1,truncated),#2(id=9,truncated) | Homelab:#3(id=6) | Dev Tooling:#4(id=3),#5(id=7),#6(id=10,truncated),#7(id=11),#8(id=12)
+
+=== width 34 (usableWidth=32) BEFORE legacy host re-wrap ===
+Project status · 8
+────────────────────────────────
+────────
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #16 mer
+ged;
+  verifier PASS; CI green
+✗ #2 Goalie
+  CVE bump PR merged; main 77490
+39; PR
+  CI green; main trusted-image r
+ed on
+  musl base CVE only
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer subje
+ct that
+  wraps cleanly across lines and
+ keeps
+  verification/artifacts/2026122
+2-sideba
+  r-overflow/visual-proof/index.
+md
+  intact
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+before_reflow_extra_lines=8
+
+=== width 34 (usableWidth=32) AFTER current model ===
+Project status · 8
+
+Apps
+✓ #1 Portstamp
+  idle; main 34c42bc; PR #16
+  merged; verifier PASS; CI …
+✗ #2 Goalie
+  CVE bump PR merged; main
+  7749039; PR CI green; main …
+
+Homelab
+! #3 Dctlab
+  blockers parked
+
+Dev Tooling
+! #4 pstack-setup
+  awaits approval
+✓ #5 Injection Sentinel
+  PASS/merged/green
+● #6 verify-tui
+  active row with a longer
+  subject that wraps cleanly …
+✗ #7 verify-tui
+  blocked row
+○ #8 plain
+  subject
+max_line_length=30 max_allowed=32 truncated_blocks=3 divider=none style=header:base+bold,headings:base+bold,names:base,detail:muted
+blocks=Apps:#1(id=1,truncated),#2(id=9,truncated) | Homelab:#3(id=6) | Dev Tooling:#4(id=3),#5(id=7),#6(id=10,truncated),#7(id=11),#8(id=12)
+
+=== compose dialog hijack guard (fake TUI host) ===
+COMPOSE_DIALOG_ENTER ok=true delivery=queue sentTail="finish the beta port" generateCalls=0
+COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=interrupted draft="finish the beta" draft_kept=true clear_calls=1
+COMPOSE_DIALOG_HIJACK_STACK old_handlers_inert=true sent_on_moshi=0 toast_unchanged=true dialog_on_top="Moshi prompt"
+COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send." clear_calls=0
+COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=true sentTail="hello" hijack_sent=false clear_calls=1
+after fix: no dialog.prompt.submit command layer; Enter only from compose textarea onKeyDown with content-provenance and burst guard; injected content change stripped and its Enter blocked with an info toast; next owner Enter sends only the owner draft; host Moshi dialog onClose interrupts without sending partial draft or clearing the host dialog; old handlers inert after host dialog stacks on top
+
+== OpenCode TUI project-status uninstall ==
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/board.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/status.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/compose-dialog.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/suggest.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/runtime.js
+removed /tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode/plugins/opencode-project-status/tui.js
+config_dir=/tmp/verify-opencode-project-status-20261222-compose-hijack/opencode-tui/config/opencode
+
+== real OpenCode isolated runtime attempt ==
+[91m[1mError: [0mStandalone server exited before reporting readiness
+timestamp=2026-12-22T00:04:08.256Z level=INFO run=d263c1d2 message="cli starting" version=2.5.1 channel=latest local=false args="[\"serve\",\"--stdio\",\"--port\",\"0\"]" role=cli
+timestamp=2026-12-22T00:04:08.352Z level=ERROR run=d263c1d2 message="cli process failed" cause="Cause([Fail(ServeError (cause: Error: permission denied 127.0.0.1:0))])" args="[\"serve\",\"--stdio\",\"--port\",\"0\"]" role=cli
+timestamp=2026-12-22T00:04:08.159Z level=INFO run=8cea79dc message="cli starting" version=2.5.1 channel=latest local=false args="[\"run\",\"reply with ok\"]" role=cli
+timestamp=2026-12-22T00:04:08.363Z level=ERROR run=8cea79dc message="run could not resolve its server" cause="Error: Standalone server exited before reporting readiness" role=cli
