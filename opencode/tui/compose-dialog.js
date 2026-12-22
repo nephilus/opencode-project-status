@@ -22,6 +22,10 @@
 // prompt arriving can trigger that command and would otherwise submit our
 // partial compose draft). Submit is handled by the textarea's own onKeyDown.
 export const COMPOSE_DIALOG_CANCEL_COMMAND_ID = "opencode-project-status.compose.cancel";
+export const HIJACK_BURST_WINDOW_MS = 250;
+export const HIJACK_BURST_MIN_CHARS = 12;
+export const HIJACK_BLOCKED_MESSAGE =
+  "Incoming message while composing - draft kept; press Enter again to send.";
 
 export function canUseCustomComposeDialog(context, runtime) {
   const dialog = context?.ui?.dialog;
@@ -67,6 +71,7 @@ export function buildComposeDialogElement(runtime, options) {
     onReady,
     onKeyDown,
     onInput,
+    onPaste,
   } = options;
   const textColor = theme?.text?.base;
   const mutedColor = theme?.text?.muted;
@@ -115,6 +120,9 @@ export function buildComposeDialogElement(runtime, options) {
     }
     if (typeof onInput === "function") {
       prop(runtime, textarea, "onContentChange", onInput);
+    }
+    if (typeof onPaste === "function") {
+      prop(runtime, textarea, "onPaste", onPaste);
     }
 
     runtime.insertNode(header, titleText);
@@ -169,8 +177,146 @@ export function openComposePromptDialog(context, runtime, options = {}) {
       }
     };
 
+    const now = typeof options.now === "function" ? options.now : () => Date.now();
+    let ownerDraft = "";
+    let ownerKeyArmed = false;
+    let ownerArmToken = 0;
+    let lastOwnerKeyAt = 0;
+    let ownerEditGrantedAt = -Infinity;
+    let lastChangeInjected = false;
+    let pasteBlocked = false;
+    let burstEvents = [];
+    let burstBaseDraft = "";
+    let restoring = false;
+
     const draftText = () =>
       editor && typeof editor.plainText === "string" ? editor.plainText : "";
+
+    const restoreDraft = (text) => {
+      if (restoring) return;
+      restoring = true;
+      try {
+        if (!editor || editor.isDestroyed) return;
+        if (typeof editor.setText === "function") {
+          editor.setText(text);
+          editor.gotoBufferEnd?.();
+        } else {
+          editor.plainText = text;
+        }
+      } catch {
+      } finally {
+        restoring = false;
+      }
+    };
+
+    const pruneBurst = (time) => {
+      burstEvents = burstEvents.filter((event) => time - event.at <= HIJACK_BURST_WINDOW_MS);
+    };
+
+    const notifyHijackBlocked = () => {
+      try {
+        context?.ui?.toast?.show?.({
+          title: "Project status",
+          message: HIJACK_BLOCKED_MESSAGE,
+          variant: "info",
+        });
+      } catch {}
+    };
+
+    const noteOwnerEdit = () => {
+      if (settled) return;
+      ownerEditGrantedAt = now();
+    };
+
+    const armOwnerKey = (time) => {
+      ownerKeyArmed = true;
+      lastOwnerKeyAt = time;
+      const token = ++ownerArmToken;
+      const timer = setTimeout(() => {
+        if (token === ownerArmToken) ownerKeyArmed = false;
+      }, 0);
+      if (typeof timer?.unref === "function") timer.unref();
+    };
+
+    const isEditKey = (event) => {
+      if (event?.ctrl || event?.meta || event?.alt) return false;
+      const name = String(event?.name ?? "").toLowerCase();
+      if (!name && typeof event?.sequence !== "string") return false;
+      if (name === "enter" || name === "return" || name === "escape" || name === "esc") {
+        return false;
+      }
+      if (name.length === 1) return true;
+      if (name === "space" || name === "backspace" || name === "delete" || name === "tab") {
+        return true;
+      }
+      return (
+        typeof event?.sequence === "string" &&
+        event.sequence.length === 1 &&
+        !event.ctrl &&
+        !event.meta &&
+        !event.alt
+      );
+    };
+
+    // Content-change provenance: a change that follows an owner edit key (or an
+    // owner-initiated suggestion accept) updates the shadow draft. Any other
+    // change has no keystroke behind it (terminal paste/programmatic insert from
+    // a Moshi gateway), so it is removed immediately and cannot become part of
+    // the draft or be submitted by the Enter key that follows it.
+    const handleContentChange = () => {
+      if (settled || restoring) return;
+      const time = now();
+      const text = draftText();
+      const granted = time - ownerEditGrantedAt <= HIJACK_BURST_WINDOW_MS;
+      if (granted) ownerEditGrantedAt = -Infinity;
+      const ownerAttributed =
+        granted || (ownerKeyArmed && time - lastOwnerKeyAt <= HIJACK_BURST_WINDOW_MS);
+      ownerKeyArmed = false;
+      ownerArmToken += 1;
+      if (!ownerAttributed) {
+        lastChangeInjected = true;
+        restoreDraft(ownerDraft);
+        try {
+          options.onInput?.();
+        } catch {}
+        return;
+      }
+      lastChangeInjected = false;
+      if (granted) {
+        ownerDraft = text;
+        burstEvents = [];
+        burstBaseDraft = text;
+      } else {
+        const previous = ownerDraft;
+        const added = text.length - previous.length;
+        pruneBurst(time);
+        if (added > 0) {
+          if (
+            burstEvents.length === 0 ||
+            time - burstEvents[burstEvents.length - 1].at > HIJACK_BURST_WINDOW_MS
+          ) {
+            burstBaseDraft = previous;
+          }
+          burstEvents.push({ at: time, added });
+        } else if (added < 0) {
+          burstEvents = [];
+          burstBaseDraft = text;
+        }
+        ownerDraft = text;
+      }
+      try {
+        options.onInput?.();
+      } catch {}
+    };
+
+    const handlePaste = (event) => {
+      event?.preventDefault?.();
+      event?.stopPropagation?.();
+      if (settled) return true;
+      pasteBlocked = true;
+      lastChangeInjected = true;
+      return true;
+    };
 
     const finish = (result, { clear = true } = {}) => {
       if (settled) return false;
@@ -238,23 +384,55 @@ export function openComposePromptDialog(context, runtime, options = {}) {
       if (typeof disposeEscape === "function") disposers.push(disposeEscape);
     }
 
+    if (typeof options.onGuardReady === "function") {
+      options.onGuardReady({ noteOwnerEdit });
+    }
+
     const render = buildComposeDialogElement(runtime, {
       title: options.title,
       placeholder: options.placeholder,
       theme: context?.theme,
       getGhostNode: options.getGhostNode,
       onKeyDown: (event) => {
-        const name = event?.name;
+        const name = String(event?.name ?? "").toLowerCase();
         const isEnter = name === "enter" || name === "return";
         if (isEnter && !event?.shift && !event?.ctrl && !event?.meta) {
           event.preventDefault?.();
           event.stopPropagation?.();
+          if (settled) return true;
+          const time = now();
+          pruneBurst(time);
+          const burstChars = burstEvents.reduce((sum, item) => sum + item.added, 0);
+          const recentBurst =
+            burstChars >= HIJACK_BURST_MIN_CHARS &&
+            burstEvents.length > 0 &&
+            time - burstEvents[burstEvents.length - 1].at <= HIJACK_BURST_WINDOW_MS;
+          if (lastChangeInjected || pasteBlocked || recentBurst) {
+            if (recentBurst && !lastChangeInjected && !pasteBlocked) {
+              ownerDraft = burstBaseDraft;
+            }
+            restoreDraft(ownerDraft);
+            lastChangeInjected = false;
+            pasteBlocked = false;
+            ownerKeyArmed = false;
+            burstEvents = [];
+            try {
+              options.onInput?.();
+            } catch {}
+            notifyHijackBlocked();
+            return true;
+          }
           submit();
           return true;
         }
+        if (settled) return true;
+        if (isEditKey(event)) {
+          armOwnerKey(now());
+        }
         return typeof options.onKeyDown === "function" ? options.onKeyDown(event) : undefined;
       },
-      onInput: options.onInput,
+      onInput: handleContentChange,
+      onPaste: handlePaste,
       onReady: (controls) => {
         editor = controls.textarea;
         setEditor(controls.textarea);

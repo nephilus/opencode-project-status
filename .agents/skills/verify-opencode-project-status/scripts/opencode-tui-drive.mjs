@@ -565,6 +565,13 @@ function createHost(initialRoute = { type: "home" }, initialWidth = 42, options 
       editor.plainText = text;
       editor.gotoBufferEnd();
     },
+    injectFocusedText(text) {
+      const focused = renderer.currentFocusedEditor;
+      assert(focused, "no focused editor to inject into");
+      focused.plainText = `${focused.plainText ?? ""}${text}`;
+      focused.gotoLineEnd?.();
+      focused.props?.onContentChange?.();
+    },
     confirmPrompt(value) {
       if (!pendingPrompt) throw new Error("no pending editor prompt");
       const resolve = pendingPrompt.resolve;
@@ -688,6 +695,38 @@ function dialogEscapeLayer(host) {
     if (command) return { layer, command };
   }
   return undefined;
+}
+
+function typeDialogOwner(textarea, text, { replace = false } = {}) {
+  if (replace) {
+    textarea.plainText = "";
+    textarea.gotoLineEnd?.();
+  }
+  for (const char of String(text)) {
+    textarea.props.onKeyDown?.({
+      name: char === " " ? "space" : char,
+      sequence: char,
+    });
+    textarea.plainText = `${textarea.plainText}${char}`;
+    textarea.gotoLineEnd?.();
+    textarea.props.onContentChange?.();
+  }
+}
+
+function pressDialogEnter(textarea) {
+  const event = {
+    name: "enter",
+    preventDefaultCalls: 0,
+    stopPropagationCalls: 0,
+    preventDefault() {
+      this.preventDefaultCalls += 1;
+    },
+    stopPropagation() {
+      this.stopPropagationCalls += 1;
+    },
+  };
+  const handled = textarea.props.onKeyDown?.(event) === true;
+  return { handled, event };
 }
 
 function hostDispatchCommand(host, commandId, focusedEditor) {
@@ -1924,9 +1963,7 @@ try {
     `COMPOSE_DIALOG_OPEN showCalls=${dialogHost.dialogState.showCalls} focused=true clearCalls=${dialogHost.dialogState.clearCalls}`,
   );
 
-  dialogTextarea.plainText = "finish the beta";
-  dialogTextarea.gotoLineEnd();
-  dialogTextarea.props.onContentChange?.();
+  typeDialogOwner(dialogTextarea, "finish the beta");
   await waitFor(() => dialogHost.experimentalGenerateCalls.length === 1);
   const dialogCall = dialogHost.experimentalGenerateCalls[0];
   assert(
@@ -1963,6 +2000,8 @@ try {
       dialogGhostBox.props.top === 7,
     "custom dialog ghost position relative to dialog root mismatch",
   );
+  const dialogGhostLeftAtPaint = dialogGhostBox.props.left;
+  const dialogGhostTopAtPaint = dialogGhostBox.props.top;
   assert(
     dialogGhostText.props.wrapMode === "none" &&
       dialogGhostText.props.fg === "#9398a2" &&
@@ -1985,6 +2024,9 @@ try {
     dialogTextarea.plainText === "finish the beta port now",
     "custom dialog tab accept did not set textarea text",
   );
+  // Mirror the host textarea's content-changed event for the programmatic owner
+  // accept edit so the hijack guard sees the owner's accepted draft.
+  dialogTextarea.props.onContentChange?.();
   assert(
     findDialogNode(dialogRoot, (node) => node.type === "box" && node.props.position === "absolute") ===
       undefined,
@@ -2004,9 +2046,7 @@ try {
   );
 
   // Word accept with remainder.
-  dialogTextarea.plainText = "finish the beta";
-  dialogTextarea.gotoLineEnd();
-  dialogTextarea.props.onContentChange?.();
+  typeDialogOwner(dialogTextarea, "finish the beta", { replace: true });
   await waitFor(
     () =>
       dialogHost.experimentalGenerateCalls.length >= 2 &&
@@ -2029,6 +2069,7 @@ try {
     dialogTextarea.plainText === "finish the beta port ",
     "custom dialog word accept did not set one word plus trailing space",
   );
+  dialogTextarea.props.onContentChange?.();
   const dialogRemainder = findDialogNode(
     dialogRoot,
     (node) => node.type === "text" && node.props.reactiveChildren?.() === "now",
@@ -2069,17 +2110,13 @@ try {
   );
 
   // A fresh ghost, then typing a space must hide it without crashing/closing.
-  dialogTextarea.plainText = "finish the beta";
-  dialogTextarea.gotoLineEnd();
-  dialogTextarea.props.onContentChange?.();
+  typeDialogOwner(dialogTextarea, "finish the beta", { replace: true });
   await waitFor(
     () =>
       dialogHost.experimentalGenerateCalls.length >= 3 &&
       suggestionLayer(dialogHost)?.enabled === true,
   );
-  dialogTextarea.plainText = "finish the beta ";
-  dialogTextarea.gotoLineEnd();
-  dialogTextarea.props.onContentChange?.();
+  typeDialogOwner(dialogTextarea, " ");
   assert(
     dialogHost.dialogState.clearCalls === 0,
     "typing space cleared the custom dialog",
@@ -2114,23 +2151,13 @@ try {
     dialogLayerCommand(dialogHost, "dialog.prompt.submit") === undefined,
     "custom dialog must not register the host dialog.prompt.submit command id",
   );
+  // A human pause after typing keeps the owner's submit outside the burst
+  // window before pressing Enter.
+  await new Promise((resolve) => setTimeout(resolve, 300));
   dialogTextarea.plainText = "finish the beta port ";
   dialogTextarea.gotoLineEnd();
-  const enterEvent = {
-    name: "enter",
-    preventDefaultCalls: 0,
-    stopPropagationCalls: 0,
-    preventDefault() {
-      this.preventDefaultCalls += 1;
-    },
-    stopPropagation() {
-      this.stopPropagationCalls += 1;
-    },
-  };
-  assert(
-    dialogTextarea.props.onKeyDown?.(enterEvent) === true,
-    "custom dialog textarea Enter handler did not submit",
-  );
+  const { event: enterEvent, handled: enterHandled } = pressDialogEnter(dialogTextarea);
+  assert(enterHandled === true, "custom dialog textarea Enter handler did not submit");
   assert(
     enterEvent.preventDefaultCalls === 1 && enterEvent.stopPropagationCalls === 1,
     "custom dialog Enter handler did not prevent/stop propagation",
@@ -2166,8 +2193,8 @@ try {
     },
     ghost: {
       text: " port now",
-      left: dialogGhostBox.props.left,
-      top: dialogGhostBox.props.top,
+      left: dialogGhostLeftAtPaint,
+      top: dialogGhostTopAtPaint,
       relativeRootX: dialogRoot.x,
       relativeRootY: dialogRoot.y,
     },
@@ -2270,9 +2297,102 @@ try {
     dialogEscapeLayer(dialogHost).layer.enabled === false,
     "compose escape layer stayed enabled after interrupt",
   );
+  const toastCountAfterInterrupt = dialogHost.toasts.length;
+  const clearCountAfterInterrupt = dialogHost.dialogState.clearCalls;
+  const promptCountAfterInterrupt = dialogHost.sessionPromptCalls.length;
+  hijackTextarea.plainText = `${hijackTextarea.plainText} late Moshi text`;
+  hijackTextarea.props.onContentChange?.();
+  const lateEnter = pressDialogEnter(hijackTextarea);
+  assert(
+    lateEnter.handled === true &&
+      dialogHost.sessionPromptCalls.length === promptCountAfterInterrupt &&
+      dialogHost.toasts.length === toastCountAfterInterrupt &&
+      dialogHost.dialogState.clearCalls === clearCountAfterInterrupt &&
+      dialogHost.dialogState.shown?.props?.children === "Moshi prompt",
+    "old compose textarea handlers were not inert after a host dialog stacked on top",
+  );
   logLine(
     `COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=${hijackResult.reason} draft=${JSON.stringify(hijackResult.draft)} draft_kept=true clear_calls=${dialogHost.dialogState.clearCalls}`,
   );
+  logLine(
+    `COMPOSE_DIALOG_HIJACK_STACK old_handlers_inert=true sent_on_moshi=0 toast_unchanged=true dialog_on_top=${JSON.stringify(dialogHost.dialogState.shown?.props?.children ?? "")}`,
+  );
+
+  // Moshi injection journey: owner types "hello", a Moshi content change with
+  // no keystroke is stripped, its Enter is blocked with an info toast and no
+  // session.prompt call, and the owner's next Enter sends only "hello".
+  dialogHost.setSelectAnswers(["2"]);
+  const injectionRun = dialogComposeCommand.run();
+  await waitFor(
+    () => dialogHost.dialogState.showCalls === 3 && dialogHost.dialogState.shown,
+  );
+  const injectionControls = dialogControls(dialogHost);
+  const injectionTextarea = injectionControls.textarea;
+  dialogHost.renderer.currentFocusedEditor = injectionTextarea;
+  const promptCountBeforeInjection = dialogHost.sessionPromptCalls.length;
+  const clearCountBeforeInjection = dialogHost.dialogState.clearCalls;
+  const toastCountBeforeInjection = dialogHost.toasts.length;
+  typeDialogOwner(injectionTextarea, "hello");
+  assert(injectionTextarea.plainText === "hello", "owner typing did not update dialog draft");
+  dialogHost.injectFocusedText(" Moshi prompt text that must never send");
+  const restoredDraft = injectionTextarea.plainText;
+  assert(
+    restoredDraft === "hello",
+    "injected Moshi content change was not stripped back to the owner draft",
+  );
+  const injectedEnter = pressDialogEnter(injectionTextarea);
+  const sentOnMoshi = dialogHost.sessionPromptCalls.length - promptCountBeforeInjection;
+  const blockedToast = dialogHost.toasts.at(-1);
+  assert(
+    injectedEnter.handled === true &&
+      injectedEnter.event.preventDefaultCalls === 1 &&
+      injectedEnter.event.stopPropagationCalls === 1 &&
+      sentOnMoshi === 0 &&
+      dialogHost.dialogState.showCalls === 3 &&
+      Boolean(dialogHost.dialogState.shown) &&
+      dialogHost.dialogState.clearCalls === clearCountBeforeInjection &&
+      dialogHost.toasts.length > toastCountBeforeInjection &&
+      blockedToast?.variant === "info" &&
+      /Incoming message while composing/.test(blockedToast?.message ?? "") &&
+      /press Enter again/.test(blockedToast?.message ?? ""),
+    "Moshi content burst plus Enter was not blocked with draft kept and info toast",
+  );
+  logLine(
+    `COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=${sentOnMoshi} draft_kept=${JSON.stringify(restoredDraft)} toast=${JSON.stringify(blockedToast?.message ?? "")} clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeInjection}`,
+  );
+  const ownerEnter = pressDialogEnter(injectionTextarea);
+  assert(ownerEnter.handled === true, "owner second Enter was not handled");
+  const injectionResult = await injectionRun;
+  const injectionPrompt = dialogHost.sessionPromptCalls.at(-1);
+  const injectionTail = injectionPrompt?.text?.split("\n\n").at(-1) ?? "";
+  const hijackSent = injectionPrompt?.text?.includes("Moshi") ?? false;
+  assert(
+    injectionResult.ok === true &&
+      injectionPrompt &&
+      injectionTail === "hello" &&
+      !hijackSent &&
+      dialogHost.dialogState.clearCalls === clearCountBeforeInjection + 1,
+    "owner second Enter did not send only the owner draft",
+  );
+  logLine(
+    `COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=${injectionResult.ok} sentTail=${JSON.stringify(injectionTail)} hijack_sent=${hijackSent} clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeInjection}`,
+  );
+  logJson("COMPOSE_DIALOG_HIJACK_JSON", {
+    injected: {
+      ownerDraft: "hello",
+      restoredDraft,
+      sentOnMoshi,
+      blockedToast: blockedToast?.message,
+      blockedVariant: blockedToast?.variant,
+      clearDelta: 0,
+    },
+    ownerEnter: {
+      ok: injectionResult.ok,
+      sentTail: injectionTail,
+      hijackSent,
+      clearCalls: dialogHost.dialogState.clearCalls - clearCountBeforeInjection,
+    },
+  });
 
   logLine("DRIVE_OK");
 } catch (error) {

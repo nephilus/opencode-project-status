@@ -244,12 +244,30 @@ export async function composeFromProjectStatus(context, options = {}) {
   }
   const suggestions = createSuggestionController(context, row, suggestionOptions);
   if (custom) {
+    let guard = null;
+    // Suggestion accepts edit the textarea on the owner's Tab/Alt+Arrow key.
+    // Tell the dialog provenance guard the change is owner-initiated before it
+    // calls setText, so the host's onContentChange for that edit is not
+    // mistaken for an injected burst.
+    const acceptAll = suggestions.acceptAll;
+    const acceptWord = suggestions.acceptWord;
+    suggestions.acceptAll = () => {
+      if (suggestions.suggestion) guard?.noteOwnerEdit?.();
+      return acceptAll();
+    };
+    suggestions.acceptWord = () => {
+      if (suggestions.suggestion) guard?.noteOwnerEdit?.();
+      return acceptWord();
+    };
     suggestions.start();
     try {
       const dialogResult = await openComposePromptDialog(context, custom, {
         title: compactSubject(row.subject),
         placeholder: COMPOSE_PLACEHOLDER,
         getGhostNode: () => createDialogGhostNode(context),
+        onGuardReady: (nextGuard) => {
+          guard = nextGuard;
+        },
         // Direct textarea key-down fallback for suggestion accept/dismiss: the
         // modal suggestion layer handles Tab/word/Esc, but the renderable-level
         // handler keeps Tab/Esc working even if keymap dispatch is delayed.

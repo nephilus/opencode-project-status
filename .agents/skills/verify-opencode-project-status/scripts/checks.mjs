@@ -812,6 +812,7 @@ function checkOpencodeTui() {
   const composeNoPromptApi = driveJson("COMPOSE_NOPROMPTAPI_JSON");
   const composeSuggest = driveJson("COMPOSE_SUGGEST_JSON");
   const composeDialog = driveJson("COMPOSE_DIALOG_JSON");
+  const composeDialogHijack = driveJson("COMPOSE_DIALOG_HIJACK_JSON");
   const composeSelectedRow = composeBoard?.rows?.find((row) => row.id === 2);
   const composeAlphaRow = composeBoard?.rows?.find((row) => row.id === 1);
   const composeArgRow = composeArg?.board?.rows?.find((row) => row.id === 1);
@@ -1037,7 +1038,7 @@ function checkOpencodeTui() {
       composeDialog?.enter?.sentTail === "finish the beta port" &&
       composeDialog?.enter?.generateCalls === 0 &&
       composeDialog?.enter?.clearCalls === 1 &&
-      composeDialog?.experimentalGenerateCalls?.length === 3 &&
+      composeDialog?.experimentalGenerateCalls?.length === 4 &&
       /^COMPOSE_DIALOG_OPEN showCalls=1 focused=true clearCalls=0$/m.test(driveLog) &&
       /^COMPOSE_DIALOG_TAB text="finish the beta port now" ghostHidden=true layerEnabled=false textareaMounted=true$/m.test(
         driveLog,
@@ -1056,8 +1057,29 @@ function checkOpencodeTui() {
       ) &&
       /^COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=interrupted draft="finish the beta" draft_kept=true clear_calls=1$/m.test(
         driveLog,
-      ),
-    "custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, submitted only from the textarea Enter handler, ignored host dialog.prompt.submit, and interrupted without sending or clearing the host Moshi dialog on external close",
+      ) &&
+      /^COMPOSE_DIALOG_HIJACK_STACK old_handlers_inert=true sent_on_moshi=0 toast_unchanged=true dialog_on_top="Moshi prompt"$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send\." clear_calls=0$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=true sentTail="hello" hijack_sent=false clear_calls=1$/m.test(
+        driveLog,
+      ) &&
+      composeDialogHijack?.injected?.ownerDraft === "hello" &&
+      composeDialogHijack?.injected?.restoredDraft === "hello" &&
+      composeDialogHijack?.injected?.sentOnMoshi === 0 &&
+      composeDialogHijack?.injected?.blockedVariant === "info" &&
+      /Incoming message while composing/.test(
+        composeDialogHijack?.injected?.blockedToast ?? "",
+      ) &&
+      composeDialogHijack?.injected?.clearDelta === 0 &&
+      composeDialogHijack?.ownerEnter?.ok === true &&
+      composeDialogHijack?.ownerEnter?.sentTail === "hello" &&
+      composeDialogHijack?.ownerEnter?.hijackSent === false &&
+      composeDialogHijack?.ownerEnter?.clearCalls === 1,
+    "custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, submitted only from the textarea Enter handler, ignored host dialog.prompt.submit, interrupted without sending or clearing the host Moshi dialog on external close, made old handlers inert after a host dialog stacked on top, stripped a Moshi content burst and blocked its Enter with an info toast and no send, and sent only the owner draft on the next Enter",
   );
   check(
     "opencode-tui.board.modes",
@@ -1102,6 +1124,7 @@ function checkVisual() {
   const visualDir = join(root, "verification", "artifacts", process.env.VERIFY_RUN_ID || basename(dirname(logDir)), "visual-proof");
   const pngPath = join(visualDir, "verify-drive.png");
   const sidebarPngPath = join(visualDir, "sidebar-board.png");
+  const hijackPngPath = join(visualDir, "hijack-guard.png");
   const indexPath = join(visualDir, "index.md");
   const summaryPath = join(logDir, "summary.txt");
   const sidebarRender = readText(join(logDir, "sidebar-board-render.txt"));
@@ -1112,11 +1135,17 @@ function checkVisual() {
   };
   const png = pngInfo(pngPath);
   const sidebarPng = pngInfo(sidebarPngPath);
+  const hijackPng = pngInfo(hijackPngPath);
   check("visual.capture.step", stepExit("visual-capture") === 0, `capture-proof exit ${stepExit("visual-capture")}`);
   check(
     "visual.sidebar.capture.step",
     stepExit("visual-sidebar-render") === 0 && stepExit("visual-sidebar-capture") === 0,
     `sidebar render exit ${stepExit("visual-sidebar-render")}, capture exit ${stepExit("visual-sidebar-capture")}`,
+  );
+  check(
+    "visual.hijack.capture.step",
+    stepExit("visual-hijack-capture") === 0,
+    `hijack capture exit ${stepExit("visual-hijack-capture")}`,
   );
   check("visual.summary", existsSync(summaryPath) && statSync(summaryPath).size > 500, `summary size ${existsSync(summaryPath) ? statSync(summaryPath).size : 0}`);
   check("visual.png", existsSync(pngPath) && png.size > 5000 && png.magic === "89504e470d0a1a0a", `png size ${png.size}, magic ${png.magic}`);
@@ -1124,6 +1153,11 @@ function checkVisual() {
     "visual.sidebar.png",
     existsSync(sidebarPngPath) && sidebarPng.size > 5000 && sidebarPng.magic === "89504e470d0a1a0a",
     `sidebar png size ${sidebarPng.size}, magic ${sidebarPng.magic}`,
+  );
+  check(
+    "visual.hijack.png",
+    existsSync(hijackPngPath) && hijackPng.size > 5000 && hijackPng.magic === "89504e470d0a1a0a",
+    `hijack png size ${hijackPng.size}, magic ${hijackPng.magic}`,
   );
   const renderMaxima = [
     ...sidebarRender.matchAll(
@@ -1148,13 +1182,30 @@ function checkVisual() {
       reflowExtra.length === 2 &&
       reflowExtra.every((count) => count > 0) &&
       /=== compose dialog hijack guard \(fake TUI host\) ===/.test(sidebarRender) &&
-      (/COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=interrupted draft="finish the beta" draft_kept=true clear_calls=1/.test(
+      ((/COMPOSE_DIALOG_HIJACK host_submit_layer=false host_submit_sent=false sent_on_moshi=0 result=interrupted draft="finish the beta" draft_kept=true clear_calls=1/.test(
         sidebarRender,
-      ) ||
+      ) &&
+        /COMPOSE_DIALOG_HIJACK_STACK old_handlers_inert=true sent_on_moshi=0 toast_unchanged=true dialog_on_top="Moshi prompt"/.test(
+          sidebarRender,
+        ) &&
+        /COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send\." clear_calls=0/.test(
+          sidebarRender,
+        ) &&
+        /COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=true sentTail="hello" hijack_sent=false clear_calls=1/.test(
+          sidebarRender,
+        )) ||
         /compose_dialog_hijack=not-in-this-run/.test(sidebarRender)),
-    "sidebar board render covers live widths 28 (usable 26) and 34 (usable 32), shows legacy host re-wrap extra lines before and divider-free white-heading/muted-detail truncated lines after, plus the compose dialog hijack guard when driven",
+    "sidebar board render covers live widths 28 (usable 26) and 34 (usable 32), shows legacy host re-wrap extra lines before and divider-free white-heading/muted-detail truncated lines after, plus the compose dialog hijack guard and content-burst journeys when driven",
   );
-  check("visual.index", existsSync(indexPath) && /capture command/i.test(readText(indexPath)) && readText(indexPath).includes("sidebar-board.png"), "visual-proof/index.md documents both captures");
+  check(
+    "visual.index",
+    existsSync(indexPath) &&
+      /capture command/i.test(readText(indexPath)) &&
+      readText(indexPath).includes("sidebar-board.png") &&
+      readText(indexPath).includes("hijack-guard.png") &&
+      readText(indexPath).includes("verify-drive.png"),
+    "visual-proof/index.md documents all captures",
+  );
 }
 
 if (mode === "opencode") checkOpencode();
