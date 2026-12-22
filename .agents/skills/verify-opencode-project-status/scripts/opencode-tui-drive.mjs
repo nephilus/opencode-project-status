@@ -2319,8 +2319,9 @@ try {
   );
 
   // Moshi injection journey: owner types "hello", a Moshi content change with
-  // no keystroke is stripped, its Enter is blocked with an info toast and no
-  // session.prompt call, and the owner's next Enter sends only "hello".
+  // no keystroke is stripped into the incoming queue, its Enter is blocked
+  // with an info toast and no session.prompt call, and the owner's next Enter
+  // sends only "hello" then opens a separate dialog for the Moshi message.
   dialogHost.setSelectAnswers(["2"]);
   const injectionRun = dialogComposeCommand.run();
   await waitFor(
@@ -2354,7 +2355,8 @@ try {
       dialogHost.toasts.length > toastCountBeforeInjection &&
       blockedToast?.variant === "info" &&
       /Incoming message while composing/.test(blockedToast?.message ?? "") &&
-      /press Enter again/.test(blockedToast?.message ?? ""),
+      /press Enter again/.test(blockedToast?.message ?? "") &&
+      /will open when this dialog closes/.test(blockedToast?.message ?? ""),
     "Moshi content burst plus Enter was not blocked with draft kept and info toast",
   );
   logLine(
@@ -2362,20 +2364,85 @@ try {
   );
   const ownerEnter = pressDialogEnter(injectionTextarea);
   assert(ownerEnter.handled === true, "owner second Enter was not handled");
-  const injectionResult = await injectionRun;
+  await waitFor(
+    () =>
+      dialogHost.sessionPromptCalls.length === promptCountBeforeInjection + 1 &&
+      dialogHost.dialogState.showCalls === 4 &&
+      dialogHost.dialogState.shown,
+  );
   const injectionPrompt = dialogHost.sessionPromptCalls.at(-1);
   const injectionTail = injectionPrompt?.text?.split("\n\n").at(-1) ?? "";
   const hijackSent = injectionPrompt?.text?.includes("Moshi") ?? false;
   assert(
-    injectionResult.ok === true &&
-      injectionPrompt &&
+    injectionPrompt &&
       injectionTail === "hello" &&
       !hijackSent &&
+      injectionPrompt.delivery === "queue" &&
       dialogHost.dialogState.clearCalls === clearCountBeforeInjection + 1,
-    "owner second Enter did not send only the owner draft",
+    "owner second Enter did not send only the owner draft and close compose",
   );
   logLine(
-    `COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=${injectionResult.ok} sentTail=${JSON.stringify(injectionTail)} hijack_sent=${hijackSent} clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeInjection}`,
+    `COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=true sentTail=${JSON.stringify(injectionTail)} hijack_sent=${hijackSent} clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeInjection}`,
+  );
+
+  // The captured legitimate Moshi message opens in its own dialog after
+  // compose is fully closed: prefilled, focused at the end, no suggestions.
+  const incomingMessage = "Moshi prompt text that must never send";
+  const incomingControls = dialogControls(dialogHost);
+  const incomingTextarea = incomingControls.textarea;
+  assert(
+    incomingTextarea.plainText === incomingMessage,
+    "incoming message dialog was not prefilled with the captured Moshi message",
+  );
+  assert(
+    findDialogNode(
+      incomingControls.root,
+      (node) =>
+        node.type === "text" &&
+        node.props?.children?.props?.nodeValue === "Incoming message",
+    ),
+    "incoming message dialog title mismatch",
+  );
+  dialogHost.renderer.currentFocusedEditor = incomingTextarea;
+  await waitFor(() => incomingTextarea.focusCalls > 0);
+  assert(
+    incomingTextarea.focused === true &&
+      incomingTextarea.visualCursor?.visualCol === incomingMessage.length,
+    "incoming message dialog did not focus the end of the prefilled text",
+  );
+  const experimentalBeforeIncoming = dialogHost.experimentalGenerateCalls.length;
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert(
+    dialogHost.experimentalGenerateCalls.length === experimentalBeforeIncoming,
+    "incoming message dialog requested compose suggestions",
+  );
+  assert(
+    findDialogNode(
+      incomingControls.root,
+      (node) => node.type === "box" && node.props.position === "absolute",
+    ) === undefined,
+    "incoming message dialog attached a suggestion ghost",
+  );
+  logLine(
+    `COMPOSE_DIALOG_INCOMING_INIT title="Incoming message" prefilled=${JSON.stringify(incomingTextarea.plainText)} focused=true generate_calls=${dialogHost.experimentalGenerateCalls.length - experimentalBeforeIncoming}`,
+  );
+  const incomingEnter = pressDialogEnter(incomingTextarea);
+  assert(incomingEnter.handled === true, "incoming dialog Enter was not handled");
+  const injectionResult = await injectionRun;
+  const incomingPrompt = dialogHost.sessionPromptCalls.at(-1);
+  assert(
+    injectionResult.ok === true &&
+      injectionResult.incoming?.sent === true &&
+      injectionResult.incoming?.text === incomingMessage &&
+      dialogHost.sessionPromptCalls.length === promptCountBeforeInjection + 2 &&
+      incomingPrompt?.text === incomingMessage &&
+      incomingPrompt?.delivery === "queue" &&
+      !incomingPrompt?.text?.includes("compose-beta") &&
+      dialogHost.dialogState.clearCalls === clearCountBeforeInjection + 2,
+    "incoming message dialog did not send the Moshi message as a plain user turn after compose",
+  );
+  logLine(
+    `COMPOSE_DIALOG_INCOMING_ENTER sent=true text=${JSON.stringify(incomingPrompt?.text)} rowPrefix=false delivery=${incomingPrompt?.delivery} clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeInjection}`,
   );
   logJson("COMPOSE_DIALOG_HIJACK_JSON", {
     injected: {
@@ -2390,9 +2457,230 @@ try {
       ok: injectionResult.ok,
       sentTail: injectionTail,
       hijackSent,
-      clearCalls: dialogHost.dialogState.clearCalls - clearCountBeforeInjection,
+      clearCalls: 1,
+    },
+    incoming: {
+      sent: injectionResult.incoming?.sent,
+      text: injectionResult.incoming?.text,
+      prefilled: incomingTextarea.plainText === incomingMessage,
+      title: "Incoming message",
+      focusedEnd: true,
+      rowPrefix: false,
+      delivery: incomingPrompt?.delivery,
+      generateCalls: dialogHost.experimentalGenerateCalls.length - experimentalBeforeIncoming,
+      clearCalls: 2,
     },
   });
+
+  // Esc on the incoming message dialog cancels the message with no send, and
+  // a queued incoming message is still presented after compose is cancelled.
+  dialogHost.setSelectAnswers(["2"]);
+  const cancelRun = dialogComposeCommand.run();
+  await waitFor(
+    () => dialogHost.dialogState.showCalls === 5 && dialogHost.dialogState.shown,
+  );
+  const cancelTextarea = dialogControls(dialogHost).textarea;
+  dialogHost.renderer.currentFocusedEditor = cancelTextarea;
+  const promptCountBeforeCancel = dialogHost.sessionPromptCalls.length;
+  const clearCountBeforeCancel = dialogHost.dialogState.clearCalls;
+  typeDialogOwner(cancelTextarea, "unsent draft");
+  dialogHost.injectFocusedText(" Moshi cancel-check message");
+  assert(
+    cancelTextarea.plainText === "unsent draft",
+    "cancelled compose draft was altered by the Moshi burst",
+  );
+  const cancelEscape = dialogEscapeLayer(dialogHost);
+  assert(
+    cancelEscape?.layer?.target?.() === cancelTextarea,
+    "compose escape layer was not scoped to the compose textarea",
+  );
+  cancelEscape.command.run();
+  await waitFor(
+    () => dialogHost.dialogState.showCalls === 6 && dialogHost.dialogState.shown,
+  );
+  const cancelIncomingControls = dialogControls(dialogHost);
+  const cancelIncomingTextarea = cancelIncomingControls.textarea;
+  assert(
+    cancelIncomingTextarea.plainText === "Moshi cancel-check message",
+    "cancelled compose did not present the queued incoming message",
+  );
+  dialogHost.renderer.currentFocusedEditor = cancelIncomingTextarea;
+  await waitFor(() => cancelIncomingTextarea.focusCalls > 0);
+  const cancelIncomingEscape = dialogEscapeLayer(dialogHost);
+  assert(
+    cancelIncomingEscape?.layer?.target?.() === cancelIncomingTextarea,
+    "incoming dialog escape layer was not scoped to its textarea",
+  );
+  cancelIncomingEscape.command.run();
+  const cancelIncomingResult = await cancelRun;
+  assert(
+    cancelIncomingResult.ok === false &&
+      cancelIncomingResult.reason === "cancelled" &&
+      cancelIncomingResult.incoming?.sent === false &&
+      cancelIncomingResult.incoming?.text === "Moshi cancel-check message" &&
+      dialogHost.sessionPromptCalls.length === promptCountBeforeCancel &&
+      dialogHost.dialogState.clearCalls === clearCountBeforeCancel + 2,
+    "Esc on the incoming message dialog sent or failed to cancel",
+  );
+  logLine(
+    `COMPOSE_DIALOG_INCOMING_ESC sent=0 cancelled=true compose_cancelled=true clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeCancel}`,
+  );
+
+  // Two distinct Moshi bursts during one compose session queue and present one
+  // after another; an immediate identical repeat is deduped (multi-chunk paste).
+  dialogHost.setSelectAnswers(["2"]);
+  const queueRun = dialogComposeCommand.run();
+  await waitFor(
+    () => dialogHost.dialogState.showCalls === 7 && dialogHost.dialogState.shown,
+  );
+  const queueTextarea = dialogControls(dialogHost).textarea;
+  dialogHost.renderer.currentFocusedEditor = queueTextarea;
+  const promptCountBeforeQueue = dialogHost.sessionPromptCalls.length;
+  const clearCountBeforeQueue = dialogHost.dialogState.clearCalls;
+  typeDialogOwner(queueTextarea, "hello");
+  dialogHost.injectFocusedText(" Moshi first queued message");
+  dialogHost.injectFocusedText(" Moshi first queued message");
+  dialogHost.injectFocusedText(" Moshi second queued message");
+  assert(
+    queueTextarea.plainText === "hello",
+    "queued bursts altered the owner draft",
+  );
+  const queueBlocked = pressDialogEnter(queueTextarea);
+  assert(
+    queueBlocked.handled === true &&
+      dialogHost.sessionPromptCalls.length === promptCountBeforeQueue,
+    "queued bursts were not blocked from sending",
+  );
+  pressDialogEnter(queueTextarea);
+  await waitFor(
+    () =>
+      dialogHost.sessionPromptCalls.length === promptCountBeforeQueue + 1 &&
+      dialogHost.dialogState.showCalls === 8 &&
+      dialogHost.dialogState.shown,
+  );
+  const firstIncoming = dialogControls(dialogHost);
+  assert(
+    firstIncoming.textarea.plainText === "Moshi first queued message",
+    "first queued incoming message was not presented first",
+  );
+  dialogHost.renderer.currentFocusedEditor = firstIncoming.textarea;
+  await waitFor(() => firstIncoming.textarea.focusCalls > 0);
+  pressDialogEnter(firstIncoming.textarea);
+  await waitFor(
+    () =>
+      dialogHost.sessionPromptCalls.length === promptCountBeforeQueue + 2 &&
+      dialogHost.dialogState.showCalls === 9 &&
+      dialogHost.dialogState.shown,
+  );
+  const secondIncoming = dialogControls(dialogHost);
+  assert(
+    secondIncoming.textarea.plainText === "Moshi second queued message",
+    "second queued incoming message was not presented after the first",
+  );
+  dialogHost.renderer.currentFocusedEditor = secondIncoming.textarea;
+  await waitFor(() => secondIncoming.textarea.focusCalls > 0);
+  pressDialogEnter(secondIncoming.textarea);
+  const queueResult = await queueRun;
+  const queuePrompts = dialogHost.sessionPromptCalls.slice(promptCountBeforeQueue);
+  assert(
+    queueResult.ok === true &&
+      Array.isArray(queueResult.incomingMessages) &&
+      queueResult.incomingMessages.length === 2 &&
+      queueResult.incomingMessages[0].sent === true &&
+      queueResult.incomingMessages[0].text === "Moshi first queued message" &&
+      queueResult.incomingMessages[1].sent === true &&
+      queueResult.incomingMessages[1].text === "Moshi second queued message" &&
+      queuePrompts.length === 3 &&
+      queuePrompts[0].text.split("\n\n").at(-1) === "hello" &&
+      queuePrompts[1].text === "Moshi first queued message" &&
+      queuePrompts[2].text === "Moshi second queued message" &&
+      queuePrompts.every((call) => call.delivery === "queue") &&
+      dialogHost.dialogState.clearCalls === clearCountBeforeQueue + 3,
+    "two-burst incoming queue did not dedupe, present in order, and send both messages",
+  );
+  logLine(
+    `COMPOSE_DIALOG_INCOMING_QUEUE bursts=2 deduped=true presented=2 sent=2 text1="Moshi first queued message" text2="Moshi second queued message" clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeQueue}`,
+  );
+
+  // A burst arriving while the incoming message dialog is open is captured for
+  // the next dialog and never alters the current message textarea.
+  dialogHost.setSelectAnswers(["2"]);
+  const duringRun = dialogComposeCommand.run();
+  await waitFor(
+    () => dialogHost.dialogState.showCalls === 10 && dialogHost.dialogState.shown,
+  );
+  const duringTextarea = dialogControls(dialogHost).textarea;
+  dialogHost.renderer.currentFocusedEditor = duringTextarea;
+  const promptCountBeforeDuring = dialogHost.sessionPromptCalls.length;
+  const clearCountBeforeDuring = dialogHost.dialogState.clearCalls;
+  typeDialogOwner(duringTextarea, "hello");
+  dialogHost.injectFocusedText(" Moshi outer message");
+  pressDialogEnter(duringTextarea);
+  pressDialogEnter(duringTextarea);
+  await waitFor(
+    () =>
+      dialogHost.sessionPromptCalls.length === promptCountBeforeDuring + 1 &&
+      dialogHost.dialogState.showCalls === 11 &&
+      dialogHost.dialogState.shown,
+  );
+  const outerControls = dialogControls(dialogHost);
+  const outerTextarea = outerControls.textarea;
+  assert(
+    outerTextarea.plainText === "Moshi outer message",
+    "outer incoming message dialog was not prefilled",
+  );
+  dialogHost.renderer.currentFocusedEditor = outerTextarea;
+  await waitFor(() => outerTextarea.focusCalls > 0);
+  dialogHost.injectFocusedText(" Moshi follow-up during incoming");
+  assert(
+    outerTextarea.plainText === "Moshi outer message",
+    "burst during incoming dialog altered the current message textarea",
+  );
+  const blockedDuring = pressDialogEnter(outerTextarea);
+  assert(
+    blockedDuring.handled === true &&
+      dialogHost.sessionPromptCalls.length === promptCountBeforeDuring + 1 &&
+      dialogHost.dialogState.showCalls === 11 &&
+      /Incoming message while composing/.test(dialogHost.toasts.at(-1)?.message ?? ""),
+    "burst during incoming dialog was not blocked",
+  );
+  pressDialogEnter(outerTextarea);
+  await waitFor(
+    () =>
+      dialogHost.sessionPromptCalls.length === promptCountBeforeDuring + 2 &&
+      dialogHost.dialogState.showCalls === 12 &&
+      dialogHost.dialogState.shown,
+  );
+  const followUpControls = dialogControls(dialogHost);
+  const followUpTextarea = followUpControls.textarea;
+  assert(
+    followUpTextarea.plainText === "Moshi follow-up during incoming",
+    "follow-up burst was not queued as the next incoming dialog",
+  );
+  dialogHost.renderer.currentFocusedEditor = followUpTextarea;
+  await waitFor(() => followUpTextarea.focusCalls > 0);
+  pressDialogEnter(followUpTextarea);
+  const duringResult = await duringRun;
+  const duringPrompts = dialogHost.sessionPromptCalls.slice(promptCountBeforeDuring);
+  assert(
+    duringResult.ok === true &&
+      Array.isArray(duringResult.incomingMessages) &&
+      duringResult.incomingMessages.length === 2 &&
+      duringResult.incomingMessages[0].sent === true &&
+      duringResult.incomingMessages[0].text === "Moshi outer message" &&
+      duringResult.incomingMessages[1].sent === true &&
+      duringResult.incomingMessages[1].text === "Moshi follow-up during incoming" &&
+      duringPrompts.length === 3 &&
+      duringPrompts[0].text.split("\n\n").at(-1) === "hello" &&
+      duringPrompts[1].text === "Moshi outer message" &&
+      duringPrompts[2].text === "Moshi follow-up during incoming" &&
+      duringPrompts.every((call) => call.delivery === "queue") &&
+      dialogHost.dialogState.clearCalls === clearCountBeforeDuring + 3,
+    "burst during incoming dialog did not queue and send the follow-up message",
+  );
+  logLine(
+    `COMPOSE_DIALOG_INCOMING_BURST_DURING text_kept="Moshi outer message" queued="Moshi follow-up during incoming" sent=2 clear_calls=${dialogHost.dialogState.clearCalls - clearCountBeforeDuring}`,
+  );
 
   logLine("DRIVE_OK");
 } catch (error) {

@@ -147,7 +147,7 @@ if (existsSync(driveLogPath)) {
   const hijackLines = driveLog
     .split("\n")
     .filter((line) =>
-      /^COMPOSE_DIALOG_(HIJACK|HIJACK_ENTER|HIJACK_OWNER_ENTER|HIJACK_STACK|ENTER) /.test(
+      /^COMPOSE_DIALOG_(HIJACK|HIJACK_ENTER|HIJACK_OWNER_ENTER|HIJACK_STACK|ENTER|INCOMING_[A-Z_]+) /.test(
         line,
       ),
     );
@@ -160,7 +160,7 @@ if (existsSync(driveLogPath)) {
   lines.push("compose_dialog_hijack=not-in-this-run");
 }
 lines.push(
-  "after fix: no dialog.prompt.submit command layer; Enter only from compose textarea onKeyDown with content-provenance and burst guard; injected content change stripped and its Enter blocked with an info toast; next owner Enter sends only the owner draft; host Moshi dialog onClose interrupts without sending partial draft or clearing the host dialog; old handlers inert after host dialog stacks on top",
+  "after fix: no dialog.prompt.submit command layer; Enter only from compose textarea onKeyDown with content-provenance and burst guard; injected content change captured into the incoming queue and its Enter blocked with an info toast; next owner Enter sends only the owner draft; a separate prefilled Incoming message dialog opens after compose closes and sends the Moshi message as a plain user turn (Esc cancels, no suggestions); queued bursts present one after another; host Moshi dialog onClose interrupts without sending partial draft or clearing the host dialog; old handlers inert after host dialog stacks on top",
 );
 
 process.stdout.write(`${lines.join("\n")}\n`);

@@ -209,19 +209,43 @@ installed copy through a fake TUI host in isolated temp HOME/XDG state.
   same turn, or a programmatic suggestion accept initiated by the owner's
   Tab/word key. Any content change with no preceding edit key (a terminal
   paste or a Moshi gateway programmatic insert) is treated as injected: the
-  textarea is immediately restored to `ownerDraft` via `setText`, and the next
-  Enter is not a submit. `onPaste` is also prevented, marks the dialog as
-  injected, and never lets pasted text into the draft. Enter submit is
-  additionally blocked when the recent owner-attributed edits added at least
+  injected delta versus `ownerDraft` (trimmed) is captured into the dialog's
+  `incomingMessages` queue instead of being discarded, the textarea is
+  immediately restored to `ownerDraft` via `setText`, and the next Enter is not
+  a submit. `onPaste` is also prevented, marks the dialog as injected, and
+  never lets pasted text into the draft. Enter submit is additionally blocked
+  when the recent owner-attributed edits added at least
   `HIJACK_BURST_MIN_CHARS = 12` characters within
   `HIJACK_BURST_WINDOW_MS = 250` ms (a rapid gateway typing burst; normal human
-  typing is far below this rate). A blocked Enter calls
-  `preventDefault`/`stopPropagation`, never calls `session.prompt`, keeps the
-  dialog open, restores the owner/pre-burst draft, and shows an info toast
-  `Incoming message while composing - draft kept; press Enter again to send.`
-  The injected marker then clears, so a deliberate second Enter submits the
-  restored owner draft only. Normal owner typing followed by Enter still
-  submits immediately.
+  typing is far below this rate); that burst delta versus the pre-burst draft
+  is captured too. A blocked Enter calls `preventDefault`/`stopPropagation`,
+  never calls `session.prompt`, keeps the dialog open, restores the
+  owner/pre-burst draft, and shows an info toast `Incoming message while
+  composing - draft kept; press Enter again to send. It will open when this
+  dialog closes (Esc twice cancels compose).` The injected marker then clears,
+  so a deliberate second Enter submits the restored owner draft only. Normal
+  owner typing followed by Enter still submits immediately.
+
+  **Incoming message dialog (legitimate Moshi message preserved).** Each
+  captured injected delta is queued once per distinct immediate text (an
+  identical immediate repeat from a multi-chunk paste dedupes against the last
+  queued message). After the compose dialog closes on any result path
+  (submitted, cancelled via Esc, interrupted, prompt error, empty input), the
+  caller opens a separate custom dialog titled `Incoming message` for each
+  captured message, after the compose dialog is fully settled and cleared so
+  its Enter cannot leak into compose. The dialog prefills the textarea with the
+  captured text, sets `ownerDraft` to it without treating the programmatic
+  prefill as injected, and focuses the end so the owner can press Enter to send
+  as-is or edit first. Enter submits the text (trimmed, no row
+  subject/status prefix) through `client.session.prompt({ sessionID, text,
+  delivery: "queue" })`; Esc cancels with no send. No compose suggestion
+  controller, ghost node, or suggestion keymap is attached in message mode.
+  The same provenance guard applies: an injected burst while the incoming
+  dialog is open is captured into the queue for the next dialog and the current
+  textarea is restored to the current message text. `composeFromProjectStatus`
+  returns `incoming: { sent, text }` plus `incomingMessages` (array of outcomes)
+  only when at least one incoming message was captured; no-incoming return
+  shapes are unchanged.
 - `opencode-tui.install` / `uninstall` — `opencode/install-tui.mjs` requires an
   explicit `--target-home` or `--config-dir`; `--target-home` resolves
   `$XDG_CONFIG_HOME/opencode` when set, else `<target-home>/.config/opencode`.
@@ -322,9 +346,19 @@ then:
    without sending or clearing the host dialog and keep the typed draft; old
    handlers stay inert after the host dialog stacks on top; and
    `COMPOSE_DIALOG_HIJACK_ENTER` / `COMPOSE_DIALOG_HIJACK_OWNER_ENTER` inject a
-   Moshi content change with no keystroke into the focused textarea, block its
-   Enter with no `session.prompt` call and an info toast, keep `"hello"`, then
-   send only `"hello"` on the owner's next Enter), writing board
+   Moshi content change with no keystroke into the focused textarea, capture it
+   as an incoming message, block its Enter with no `session.prompt` call and an
+   info toast, keep `"hello"`, then send only `"hello"` on the owner's next
+   Enter; `COMPOSE_DIALOG_INCOMING_INIT` / `COMPOSE_DIALOG_INCOMING_ENTER`
+   prove the separate prefilled `Incoming message` dialog opens after compose
+   closes, focuses the end, runs no suggestions, and sends the Moshi text as a
+   plain user turn with `delivery: "queue"` on Enter;
+   `COMPOSE_DIALOG_INCOMING_ESC` proves Esc on the incoming dialog cancels with
+   no send even after compose was cancelled; `COMPOSE_DIALOG_INCOMING_QUEUE`
+   proves two bursts present in order with duplicate dedupe; and
+   `COMPOSE_DIALOG_INCOMING_BURST_DURING` proves a burst during the incoming
+   dialog is queued for the next dialog without altering the current
+   textarea), writing board
    fixtures with the installed `board.js`.
 3. Runs `opencode/install-tui.mjs uninstall` twice; checks remove matching
    files/dir only, leave server plugin/helper + unrelated plugin + omp/Pi
@@ -338,7 +372,8 @@ compose command keymap metadata, host sidebar off/on restoring the board,
 route change, compose with the sidebar hidden, compose session.prompt
 dispatch/cancel/non-session/error/missing-prompt/fallback journeys, compose
 dialog suggestions model/ghost/Tab-accept journey, custom-dialog
-Tab/word/Esc/space/Enter and Moshi-prompt hijack-guard + content-burst journey,
+Tab/word/Esc/space/Enter and Moshi-prompt hijack-guard + content-burst +
+incoming-message queue journey,
 styled
 header/category-heading/tone/name/detail JSX props and theme colors (no
 divider line, no row `<b>`/`<strong>`, header/headings/name white base, detail
@@ -388,12 +423,17 @@ cleanup/idempotence.
   interrupts us; old textarea handlers check `settled` and are inert. A live
   Moshi gateway that injects terminal input into the focused compose textarea
   without going through the dialog API is covered by the content-burst guard
-  rule above: a content change with no preceding edit keydown is stripped to
-  the owner shadow draft, rapid keydown bursts of >= 12 chars in 250 ms are
-  blocked, and `onPaste` is prevented. The fake host and drive simulate a host
-  `dialog.prompt.submit` dispatch, a pushed Moshi dialog with old-handler
-  inertness, and a focused-textarea content change with no keystroke plus
-  Enter to lock this down. The fallback `ui.dialog.prompt` path (host-owned
+  rule above: a content change with no preceding edit keydown is captured into
+  the incoming-message queue and stripped to the owner shadow draft, rapid
+  keydown bursts of >= 12 chars in 250 ms are blocked and captured, and
+  `onPaste` is prevented. After compose closes, the captured legitimate Moshi
+  message opens in its own prefilled `Incoming message` dialog (no row prefix,
+  no suggestions, Enter sends through `session.prompt`, Esc cancels); multiple
+  bursts queue and present in order, and a burst during the incoming dialog
+  queues for the next dialog without changing the current textarea. The fake
+  host and drive simulate a host `dialog.prompt.submit` dispatch, a pushed
+  Moshi dialog with old-handler inertness, and focused-textarea content changes
+  with no keystroke plus Enter to lock this down. The fallback `ui.dialog.prompt` path (host-owned
   prompt dialog) is not guarded against a concurrent Moshi prompt; its live
   concurrent behavior is NOT VERIFIED.
 - The fake TUI host injects an optional reactive `width` into the

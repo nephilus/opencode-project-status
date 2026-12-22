@@ -184,13 +184,24 @@ Behavior:
   compose textarea so another host dialog is never cancelled by it. The dialog
   also guards against a Moshi gateway pasting or typing into the focused compose
   textarea: content changes without a preceding owner edit key (or an owner
-  Tab/word suggestion accept) are stripped back to a shadow owner draft,
-  `onPaste` is prevented, and a rapid keydown burst of at least 12 characters
-  in 250 ms is treated as injected. An Enter that follows injected content or a
-  burst is blocked with `preventDefault`/`stopPropagation`, never calls
-  `session.prompt`, restores the owner draft, and shows an info toast
-  "Incoming message while composing - draft kept; press Enter again to send.";
-  the next deliberate Enter sends only the restored owner draft. If the host
+  Tab/word suggestion accept) are captured as an incoming message and stripped
+  back to a shadow owner draft, `onPaste` is prevented, and a rapid keydown
+  burst of at least 12 characters in 250 ms is treated as injected and
+  captured too. An Enter that follows injected content or a burst is blocked
+  with `preventDefault`/`stopPropagation`, never calls `session.prompt`,
+  restores the owner draft, and shows an info toast
+  "Incoming message while composing - draft kept; press Enter again to send. It
+  will open when this dialog closes (Esc twice cancels compose)."; the next
+  deliberate Enter sends only the restored owner draft. When the compose dialog
+  closes on any path, each captured Moshi message is presented in a separate
+  prefilled dialog titled "Incoming message" (focused at the end, no compose
+  suggestions): Enter sends the text as a plain user turn through
+  `client.session.prompt({ sessionID, text, delivery: "queue" })` with no row
+  prefix, and Esc cancels with no send. Multiple bursts queue and present in
+  order (immediate identical repeats dedupe), a burst during an incoming dialog
+  queues for the next dialog without altering the current textarea, and the
+  compose result includes `incoming: { sent, text }` (plus `incomingMessages`)
+  only when an incoming message was captured. If the host
   closes or replaces the dialog externally (for example a Moshi prompt pushed
   on top), compose interrupts with `{ ok: false, reason: "interrupted" }`
   without sending the partial draft and without calling `dialog.clear()` on the

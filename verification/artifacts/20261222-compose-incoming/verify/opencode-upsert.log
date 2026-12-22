@@ -1,0 +1,11 @@
+PLUGIN_ID omp-project-status
+REGISTERED tool=project_status command=project-status
+RESULT_CONTENT:
+Created row.
+#1 [pending] verify-opencode: initial state
+    created by installed OpenCode board plugin
+    Owner: owner-verify
+    Updated: 2026-12-22T00:38:02.827Z
+Board: /tmp/verify-opencode-project-status-20261222-compose-incoming/opencode/state/board.json (1 row)
+RESULT_DETAILS:
+{"action":"upsert","boardPath":"/tmp/verify-opencode-project-status-20261222-compose-incoming/opencode/state/board.json","created":true,"row":{"id":1,"subject":"verify-opencode: initial state","status":"pending","description":"created by installed OpenCode board plugin","owner":"owner-verify","metadata":{},"updatedAt":"2026-12-22T00:38:02.827Z"},"count":1,"updatedAt":"2026-12-22T00:38:02.827Z"}

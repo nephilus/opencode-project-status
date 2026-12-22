@@ -1061,10 +1061,25 @@ function checkOpencodeTui() {
       /^COMPOSE_DIALOG_HIJACK_STACK old_handlers_inert=true sent_on_moshi=0 toast_unchanged=true dialog_on_top="Moshi prompt"$/m.test(
         driveLog,
       ) &&
-      /^COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send\." clear_calls=0$/m.test(
+      /^COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send\. It will open when this dialog closes \(Esc twice cancels compose\)\." clear_calls=0$/m.test(
         driveLog,
       ) &&
       /^COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=true sentTail="hello" hijack_sent=false clear_calls=1$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_INCOMING_INIT title="Incoming message" prefilled="Moshi prompt text that must never send" focused=true generate_calls=0$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_INCOMING_ENTER sent=true text="Moshi prompt text that must never send" rowPrefix=false delivery=queue clear_calls=2$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_INCOMING_ESC sent=0 cancelled=true compose_cancelled=true clear_calls=2$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_INCOMING_QUEUE bursts=2 deduped=true presented=2 sent=2 text1="Moshi first queued message" text2="Moshi second queued message" clear_calls=3$/m.test(
+        driveLog,
+      ) &&
+      /^COMPOSE_DIALOG_INCOMING_BURST_DURING text_kept="Moshi outer message" queued="Moshi follow-up during incoming" sent=2 clear_calls=3$/m.test(
         driveLog,
       ) &&
       composeDialogHijack?.injected?.ownerDraft === "hello" &&
@@ -1074,12 +1089,24 @@ function checkOpencodeTui() {
       /Incoming message while composing/.test(
         composeDialogHijack?.injected?.blockedToast ?? "",
       ) &&
+      /will open when this dialog closes/.test(
+        composeDialogHijack?.injected?.blockedToast ?? "",
+      ) &&
       composeDialogHijack?.injected?.clearDelta === 0 &&
       composeDialogHijack?.ownerEnter?.ok === true &&
       composeDialogHijack?.ownerEnter?.sentTail === "hello" &&
       composeDialogHijack?.ownerEnter?.hijackSent === false &&
-      composeDialogHijack?.ownerEnter?.clearCalls === 1,
-    "custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, submitted only from the textarea Enter handler, ignored host dialog.prompt.submit, interrupted without sending or clearing the host Moshi dialog on external close, made old handlers inert after a host dialog stacked on top, stripped a Moshi content burst and blocked its Enter with an info toast and no send, and sent only the owner draft on the next Enter",
+      composeDialogHijack?.ownerEnter?.clearCalls === 1 &&
+      composeDialogHijack?.incoming?.sent === true &&
+      composeDialogHijack?.incoming?.text === "Moshi prompt text that must never send" &&
+      composeDialogHijack?.incoming?.prefilled === true &&
+      composeDialogHijack?.incoming?.title === "Incoming message" &&
+      composeDialogHijack?.incoming?.focusedEnd === true &&
+      composeDialogHijack?.incoming?.rowPrefix === false &&
+      composeDialogHijack?.incoming?.delivery === "queue" &&
+      composeDialogHijack?.incoming?.generateCalls === 0 &&
+      composeDialogHijack?.incoming?.clearCalls === 2,
+    "custom compose dialog rendered the ghost inside the dialog tree, accepted Tab and word suggestions, dismissed suggestion on Esc without closing, survived typing a space without glitching/closing, submitted only from the textarea Enter handler, ignored host dialog.prompt.submit, interrupted without sending or clearing the host Moshi dialog on external close, made old handlers inert after a host dialog stacked on top, stripped a Moshi content burst and blocked its Enter with an info toast and no send, sent only the owner draft on the next Enter, then opened a separate prefilled Incoming message dialog (no suggestions) that sent the captured Moshi message as a plain user turn without row prefix, cancelled it on Esc with no send, queued two bursts in order with duplicate dedupe, and queued a burst during the incoming dialog without altering the current message",
   );
   check(
     "opencode-tui.board.modes",
@@ -1125,6 +1152,7 @@ function checkVisual() {
   const pngPath = join(visualDir, "verify-drive.png");
   const sidebarPngPath = join(visualDir, "sidebar-board.png");
   const hijackPngPath = join(visualDir, "hijack-guard.png");
+  const incomingPngPath = join(visualDir, "incoming-message.png");
   const indexPath = join(visualDir, "index.md");
   const summaryPath = join(logDir, "summary.txt");
   const sidebarRender = readText(join(logDir, "sidebar-board-render.txt"));
@@ -1136,6 +1164,7 @@ function checkVisual() {
   const png = pngInfo(pngPath);
   const sidebarPng = pngInfo(sidebarPngPath);
   const hijackPng = pngInfo(hijackPngPath);
+  const incomingPng = pngInfo(incomingPngPath);
   check("visual.capture.step", stepExit("visual-capture") === 0, `capture-proof exit ${stepExit("visual-capture")}`);
   check(
     "visual.sidebar.capture.step",
@@ -1146,6 +1175,11 @@ function checkVisual() {
     "visual.hijack.capture.step",
     stepExit("visual-hijack-capture") === 0,
     `hijack capture exit ${stepExit("visual-hijack-capture")}`,
+  );
+  check(
+    "visual.incoming.capture.step",
+    stepExit("visual-incoming-capture") === 0,
+    `incoming capture exit ${stepExit("visual-incoming-capture")}`,
   );
   check("visual.summary", existsSync(summaryPath) && statSync(summaryPath).size > 500, `summary size ${existsSync(summaryPath) ? statSync(summaryPath).size : 0}`);
   check("visual.png", existsSync(pngPath) && png.size > 5000 && png.magic === "89504e470d0a1a0a", `png size ${png.size}, magic ${png.magic}`);
@@ -1158,6 +1192,11 @@ function checkVisual() {
     "visual.hijack.png",
     existsSync(hijackPngPath) && hijackPng.size > 5000 && hijackPng.magic === "89504e470d0a1a0a",
     `hijack png size ${hijackPng.size}, magic ${hijackPng.magic}`,
+  );
+  check(
+    "visual.incoming.png",
+    existsSync(incomingPngPath) && incomingPng.size > 5000 && incomingPng.magic === "89504e470d0a1a0a",
+    `incoming png size ${incomingPng.size}, magic ${incomingPng.magic}`,
   );
   const renderMaxima = [
     ...sidebarRender.matchAll(
@@ -1188,10 +1227,25 @@ function checkVisual() {
         /COMPOSE_DIALOG_HIJACK_STACK old_handlers_inert=true sent_on_moshi=0 toast_unchanged=true dialog_on_top="Moshi prompt"/.test(
           sidebarRender,
         ) &&
-        /COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send\." clear_calls=0/.test(
+        /COMPOSE_DIALOG_HIJACK_ENTER blocked=true sent_on_moshi=0 draft_kept="hello" toast="Incoming message while composing - draft kept; press Enter again to send\. It will open when this dialog closes \(Esc twice cancels compose\)\." clear_calls=0/.test(
           sidebarRender,
         ) &&
         /COMPOSE_DIALOG_HIJACK_OWNER_ENTER ok=true sentTail="hello" hijack_sent=false clear_calls=1/.test(
+          sidebarRender,
+        ) &&
+        /COMPOSE_DIALOG_INCOMING_INIT title="Incoming message" prefilled="Moshi prompt text that must never send" focused=true generate_calls=0/.test(
+          sidebarRender,
+        ) &&
+        /COMPOSE_DIALOG_INCOMING_ENTER sent=true text="Moshi prompt text that must never send" rowPrefix=false delivery=queue clear_calls=2/.test(
+          sidebarRender,
+        ) &&
+        /COMPOSE_DIALOG_INCOMING_ESC sent=0 cancelled=true compose_cancelled=true clear_calls=2/.test(
+          sidebarRender,
+        ) &&
+        /COMPOSE_DIALOG_INCOMING_QUEUE bursts=2 deduped=true presented=2 sent=2 text1="Moshi first queued message" text2="Moshi second queued message" clear_calls=3/.test(
+          sidebarRender,
+        ) &&
+        /COMPOSE_DIALOG_INCOMING_BURST_DURING text_kept="Moshi outer message" queued="Moshi follow-up during incoming" sent=2 clear_calls=3/.test(
           sidebarRender,
         )) ||
         /compose_dialog_hijack=not-in-this-run/.test(sidebarRender)),
@@ -1203,6 +1257,7 @@ function checkVisual() {
       /capture command/i.test(readText(indexPath)) &&
       readText(indexPath).includes("sidebar-board.png") &&
       readText(indexPath).includes("hijack-guard.png") &&
+      readText(indexPath).includes("incoming-message.png") &&
       readText(indexPath).includes("verify-drive.png"),
     "visual-proof/index.md documents all captures",
   );

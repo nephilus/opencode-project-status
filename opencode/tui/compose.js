@@ -14,6 +14,8 @@ export const COMPOSE_KEYBIND = "<leader>v";
 export const COMPOSE_TITLE = "Compose from project status";
 export const COMPOSE_GROUP = "Project";
 export const COMPOSE_PLACEHOLDER = "What do you want to do with this project?";
+export const INCOMING_MESSAGE_TITLE = "Incoming message";
+export const INCOMING_MESSAGE_PLACEHOLDER = "Incoming message from Moshi";
 
 function showToast(context, variant, message, title = "Project status") {
   try {
@@ -170,6 +172,84 @@ export function buildComposePrompt(row, input) {
 }
 
 /**
+ * Opens one legitimate prompt dialog for each captured incoming message (a
+ * Moshi message that arrived as an injected burst while the owner was in a
+ * dialog). Each message is prefilled and focused at the end so the owner can
+ * press Enter to send it as-is or edit first; Esc cancels with no send. Any
+ * injected burst that arrives while a message dialog is open is queued behind
+ * the current one. Sends through `client.session.prompt({ sessionID, text,
+ * delivery: "queue" })` with no row subject/status prefix.
+ */
+async function promptIncomingMessages(context, runtime, sessionID, initialMessages) {
+  const outcomes = [];
+  const pending = [...initialMessages];
+  while (pending.length > 0) {
+    const original = pending.shift();
+    let result;
+    try {
+      result = await openComposePromptDialog(context, runtime, {
+        title: INCOMING_MESSAGE_TITLE,
+        placeholder: INCOMING_MESSAGE_PLACEHOLDER,
+        initialText: original,
+      });
+    } catch (error) {
+      showToast(
+        context,
+        "error",
+        error?.message ?? String(error),
+        "Incoming message failed",
+      );
+      outcomes.push({ sent: false, text: original });
+      continue;
+    }
+    if (Array.isArray(result?.incomingMessages) && result.incomingMessages.length > 0) {
+      pending.push(...result.incomingMessages);
+    }
+    if (result?.status === "interrupted") {
+      showToast(context, "warning", "Incoming message was not sent.");
+      outcomes.push({ sent: false, text: original });
+      continue;
+    }
+    if (result?.status === "cancelled") {
+      showToast(context, "info", "Incoming message cancelled.");
+      outcomes.push({ sent: false, text: original });
+      continue;
+    }
+    const text = String(result?.text ?? "").trim();
+    if (!text) {
+      showToast(context, "info", "Nothing to send.");
+      outcomes.push({ sent: false, text: "" });
+      continue;
+    }
+    const sessionPrompt = context?.client?.session?.prompt;
+    if (typeof sessionPrompt !== "function") {
+      showToast(
+        context,
+        "error",
+        "The session prompt API is unavailable.",
+        "Incoming message failed",
+      );
+      outcomes.push({ sent: false, text });
+      continue;
+    }
+    try {
+      await context.client.session.prompt({ sessionID, text, delivery: "queue" });
+      outcomes.push({ sent: true, text });
+      showToast(context, "success", `Sent incoming message to session ${sessionID}.`);
+    } catch (error) {
+      showToast(
+        context,
+        "error",
+        error?.message ?? String(error),
+        "Incoming message failed",
+      );
+      outcomes.push({ sent: false, text });
+    }
+  }
+  return outcomes;
+}
+
+/**
  * Keyboard compose flow: select a visible board row (by arg or dialog), open
  * the plugin's own text prompt, send subject/status/description/input to the
  * active session's `session.prompt`, then record `metadata.lastDispatch` on
@@ -225,6 +305,7 @@ export async function composeFromProjectStatus(context, options = {}) {
   let dialogStatus;
   let interruptedDraft;
   let promptError = null;
+  let incomingMessages = [];
   // The custom dialog paints the suggestion ghost inside the dialog's own tree;
   // the stock dialog prompt can only show an app-slot overlay, which the dialog
   // portal covers. Fall back to dialog.prompt when the host lacks those APIs.
@@ -294,6 +375,9 @@ export async function composeFromProjectStatus(context, options = {}) {
         },
       });
       dialogStatus = dialogResult?.status;
+      if (Array.isArray(dialogResult?.incomingMessages)) {
+        incomingMessages.push(...dialogResult.incomingMessages);
+      }
       if (dialogStatus === "submitted") input = dialogResult.text;
       else if (dialogStatus === "interrupted") interruptedDraft = dialogResult.text ?? "";
     } catch (error) {
@@ -318,9 +402,20 @@ export async function composeFromProjectStatus(context, options = {}) {
     showToast(context, "error", "The TUI host does not offer a dialog prompt.");
     return { ok: false, reason: "no-prompt" };
   }
+  const deliverIncoming = async () => {
+    if (!custom || incomingMessages.length === 0) return undefined;
+    const captured = incomingMessages;
+    incomingMessages = [];
+    return promptIncomingMessages(context, custom, sessionID, captured);
+  };
+  const withIncoming = (result, outcomes) => {
+    if (!outcomes || outcomes.length === 0) return result;
+    return { ...result, incoming: outcomes[0], incomingMessages: outcomes };
+  };
   if (promptError) {
     showToast(context, "error", promptError?.message ?? String(promptError), "Compose failed");
-    return { ok: false, reason: "prompt-error" };
+    const incoming = await deliverIncoming();
+    return withIncoming({ ok: false, reason: "prompt-error" }, incoming);
   }
   if (dialogStatus === "interrupted") {
     showToast(
@@ -328,23 +423,30 @@ export async function composeFromProjectStatus(context, options = {}) {
       "warning",
       "Compose interrupted; draft was not sent.",
     );
-    return { ok: false, reason: "interrupted", draft: interruptedDraft ?? "" };
+    const incoming = await deliverIncoming();
+    return withIncoming(
+      { ok: false, reason: "interrupted", draft: interruptedDraft ?? "" },
+      incoming,
+    );
   }
   if (input === undefined || input === null) {
     showToast(context, "info", "Compose cancelled.");
-    return { ok: false, reason: "cancelled" };
+    const incoming = await deliverIncoming();
+    return withIncoming({ ok: false, reason: "cancelled" }, incoming);
   }
   const text = String(input).trim();
   if (!text) {
     showToast(context, "info", "Nothing to send.");
-    return { ok: false, reason: "empty-input" };
+    const incoming = await deliverIncoming();
+    return withIncoming({ ok: false, reason: "empty-input" }, incoming);
   }
 
   const prompt = buildComposePrompt(row, text);
   const sessionPrompt = context?.client?.session?.prompt;
   if (typeof sessionPrompt !== "function") {
     showToast(context, "error", "The session prompt API is unavailable.", "Compose failed");
-    return { ok: false, reason: "no-prompt-api" };
+    const incoming = await deliverIncoming();
+    return withIncoming({ ok: false, reason: "no-prompt-api" }, incoming);
   }
   try {
     // Session.Inbox.Delivery accepts "steer" | "queue"; omitting it defaults to
@@ -353,7 +455,8 @@ export async function composeFromProjectStatus(context, options = {}) {
     await context.client.session.prompt({ sessionID, text: prompt, delivery: "queue" });
   } catch (error) {
     showToast(context, "error", error?.message ?? String(error), "Compose failed");
-    return { ok: false, reason: "prompt-api-error" };
+    const incoming = await deliverIncoming();
+    return withIncoming({ ok: false, reason: "prompt-api-error" }, incoming);
   }
 
   const now = options.now ?? new Date().toISOString();
@@ -379,7 +482,8 @@ export async function composeFromProjectStatus(context, options = {}) {
       error?.message ?? String(error),
       "Compose sent but board update failed",
     );
-    return { ok: false, reason: "board-write-error" };
+    const incoming = await deliverIncoming();
+    return withIncoming({ ok: false, reason: "board-write-error" }, incoming);
   }
 
   showToast(
@@ -387,11 +491,15 @@ export async function composeFromProjectStatus(context, options = {}) {
     "success",
     `Sent to session ${sessionID} and updated row ${rowLabel(row)}.`,
   );
-  return {
-    ok: true,
-    rowId: row.id,
-    subject: compactSubject(row.subject),
-    sessionID,
-    prompt,
-  };
+  const incoming = await deliverIncoming();
+  return withIncoming(
+    {
+      ok: true,
+      rowId: row.id,
+      subject: compactSubject(row.subject),
+      sessionID,
+      prompt,
+    },
+    incoming,
+  );
 }
