@@ -2333,7 +2333,7 @@ test("compose custom dialog cannot be hijacked by host dialog.prompt.submit or a
   }
 });
 
-test("compose custom dialog strips a Moshi content burst, blocks its Enter, keeps the owner draft, and sends only on the next owner Enter", async () => {
+test("compose custom dialog strips a Moshi content burst, keeps the draft, and delivers the incoming message in a separate dialog after close", async () => {
   const { tmp, env } = tempEnv();
   try {
     seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
@@ -2350,7 +2350,7 @@ test("compose custom dialog strips a Moshi content burst, blocks its Enter, keep
     assert.equal(textarea.plainText, "hello");
 
     // Moshi burst arrives as a content change with no keystroke behind it.
-    host.injectFocusedText(" Moshi prompt text that must never send");
+    host.injectFocusedText(" Moshi prompt text");
     assert.equal(
       textarea.plainText,
       "hello",
@@ -2358,6 +2358,10 @@ test("compose custom dialog strips a Moshi content burst, blocks its Enter, keep
     );
     assert.equal(host.sessionPromptCalls.length, 0);
     assert.equal(host.dialogState.clearCalls, 0);
+    assert.equal(host.toasts.at(-1)?.variant, "info");
+    assert.match(host.toasts.at(-1)?.message ?? "", /Incoming message while composing/);
+    assert.match(host.toasts.at(-1)?.message ?? "", /press Enter again/);
+    assert.match(host.toasts.at(-1)?.message ?? "", /will open when this dialog closes/);
 
     const firstEnter = pressDialogEnter(textarea);
     assert.equal(firstEnter.handled, true);
@@ -2367,19 +2371,70 @@ test("compose custom dialog strips a Moshi content burst, blocks its Enter, keep
     assert.equal(host.dialogState.clearCalls, 0);
     assert.ok(host.dialogState.shown, "compose dialog must stay open after blocking");
     assert.equal(textarea.plainText, "hello");
-    assert.equal(host.toasts.at(-1)?.variant, "info");
     assert.match(host.toasts.at(-1)?.message ?? "", /Incoming message while composing/);
-    assert.match(host.toasts.at(-1)?.message ?? "", /press Enter again/);
 
     const secondEnter = pressDialogEnter(textarea);
     assert.equal(secondEnter.handled, true);
-    const result = await run;
-    assert.equal(result.ok, true);
-    assert.equal(host.sessionPromptCalls.length, 1);
+    // Compose sends the owner's draft, then a separate dialog opens for the
+    // captured Moshi message after the compose dialog has fully closed.
+    await waitFor(
+      () =>
+        host.dialogState.showCalls === 2 &&
+        host.dialogState.shown &&
+        host.sessionPromptCalls.length === 1,
+    );
     assert.match(host.sessionPromptCalls[0].text, /\n\nhello$/);
     assert.doesNotMatch(host.sessionPromptCalls[0].text, /Moshi/);
     assert.equal(host.sessionPromptCalls[0].delivery, "queue");
-    assert.equal(host.dialogState.clearCalls, 1);
+
+    const incoming = dialogControls(host);
+    assert.equal(host.dialogState.showCalls, 2);
+    assert.ok(
+      findNode(
+        incoming.root,
+        (node) =>
+          node.type === "text" &&
+          node.props?.children?.props?.nodeValue === "Incoming message",
+      ),
+      "incoming dialog must be titled Incoming message",
+    );
+    assert.equal(incoming.textarea.plainText, "Moshi prompt text");
+    host.renderer.currentFocusedEditor = incoming.textarea;
+    await waitFor(() => incoming.textarea.focused === true);
+    assert.equal(incoming.textarea.visualCursor?.visualCol, "Moshi prompt text".length);
+    assert.equal(
+      host.experimentalGenerateCalls.length,
+      0,
+      "incoming message dialog must not start compose suggestions",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(
+      host.experimentalGenerateCalls.length,
+      0,
+      "incoming message dialog must not request suggestions",
+    );
+    assert.equal(
+      findNode(
+        incoming.root,
+        (node) => node.type === "box" && node.props.position === "absolute",
+      ),
+      undefined,
+      "incoming message dialog must not attach a suggestion ghost",
+    );
+
+    const sendIncoming = pressDialogEnter(incoming.textarea);
+    assert.equal(sendIncoming.handled, true);
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.incoming, { sent: true, text: "Moshi prompt text" });
+    assert.deepEqual(result.incomingMessages, [{ sent: true, text: "Moshi prompt text" }]);
+    assert.equal(host.sessionPromptCalls.length, 2);
+    assert.equal(host.sessionPromptCalls[1].text, "Moshi prompt text");
+    assert.equal(host.sessionPromptCalls[1].sessionID, "ses-dialog-suggest");
+    assert.equal(host.sessionPromptCalls[1].delivery, "queue");
+    assert.equal(host.experimentalGenerateCalls.length, 0);
+    assert.equal(host.generateCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 2);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -2457,12 +2512,189 @@ test("compose custom dialog blocks a rapid keydown content burst that mimics gat
     assert.match(host.toasts.at(-1)?.message ?? "", /Incoming message while composing/);
 
     pressDialogEnter(textarea);
-    const result = await run;
-    assert.equal(result.ok, true);
+    await waitFor(() => host.dialogState.showCalls === 2 && host.dialogState.shown);
     assert.equal(host.sessionPromptCalls.length, 1);
     assert.match(host.sessionPromptCalls[0].text, /\n\nhi$/);
     assert.doesNotMatch(host.sessionPromptCalls[0].text, /gateway/);
-    assert.equal(host.dialogState.clearCalls, 1);
+    const incoming = dialogControls(host);
+    assert.equal(incoming.textarea.plainText, "a rapid gateway prompt typed key by key");
+    pressDialogEnter(incoming.textarea);
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.incoming, {
+      sent: true,
+      text: "a rapid gateway prompt typed key by key",
+    });
+    assert.equal(host.sessionPromptCalls.length, 2);
+    assert.equal(host.sessionPromptCalls[1].text, "a rapid gateway prompt typed key by key");
+    assert.equal(host.dialogState.clearCalls, 2);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("incoming message dialog Escape cancels the message without sending, even after compose was cancelled", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+    typeDialogOwner(textarea, "unsent draft");
+    host.injectFocusedText(" Moshi cancel-check message");
+    assert.equal(textarea.plainText, "unsent draft");
+
+    // Esc cancels compose. The captured incoming message is still presented
+    // after the compose dialog closes, and Esc on it cancels with no send.
+    const composeEscape = dialogEscapeLayer(host);
+    assert.equal(composeEscape.layer.target?.(), textarea);
+    composeEscape.command.run();
+    await waitFor(() => host.dialogState.showCalls === 2 && host.dialogState.shown);
+    const incoming = dialogControls(host);
+    assert.equal(incoming.textarea.plainText, "Moshi cancel-check message");
+    host.renderer.currentFocusedEditor = incoming.textarea;
+    await waitFor(() => incoming.textarea.focused === true);
+    const incomingEscape = dialogEscapeLayer(host);
+    assert.equal(incomingEscape.layer.target?.(), incoming.textarea);
+    incomingEscape.command.run();
+
+    const result = await run;
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "cancelled");
+    assert.deepEqual(result.incoming, { sent: false, text: "Moshi cancel-check message" });
+    assert.equal(host.sessionPromptCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 2);
+    assert.equal(dialogEscapeLayer(host).layer.enabled, false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("two Moshi bursts during compose queue as separate incoming dialogs and immediate repeats dedupe", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+    typeDialogOwner(textarea, "hello");
+    host.injectFocusedText(" Moshi first queued message");
+    host.injectFocusedText(" Moshi first queued message");
+    host.injectFocusedText(" Moshi second queued message");
+    assert.equal(textarea.plainText, "hello");
+
+    const blocked = pressDialogEnter(textarea);
+    assert.equal(blocked.handled, true);
+    assert.equal(host.sessionPromptCalls.length, 0);
+    pressDialogEnter(textarea);
+    await waitFor(() => host.dialogState.showCalls === 2 && host.dialogState.shown);
+
+    const first = dialogControls(host);
+    assert.equal(first.textarea.plainText, "Moshi first queued message");
+    host.renderer.currentFocusedEditor = first.textarea;
+    await waitFor(() => first.textarea.focused === true);
+    pressDialogEnter(first.textarea);
+    await waitFor(() => host.dialogState.showCalls === 3 && host.dialogState.shown);
+    assert.equal(host.sessionPromptCalls.length, 2);
+    assert.equal(host.sessionPromptCalls[1].text, "Moshi first queued message");
+
+    const second = dialogControls(host);
+    assert.equal(second.textarea.plainText, "Moshi second queued message");
+    host.renderer.currentFocusedEditor = second.textarea;
+    await waitFor(() => second.textarea.focused === true);
+    pressDialogEnter(second.textarea);
+    const result = await run;
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.incomingMessages, [
+      { sent: true, text: "Moshi first queued message" },
+      { sent: true, text: "Moshi second queued message" },
+    ]);
+    assert.equal(host.sessionPromptCalls.length, 3);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nhello$/);
+    assert.equal(host.sessionPromptCalls[1].text, "Moshi first queued message");
+    assert.equal(host.sessionPromptCalls[2].text, "Moshi second queued message");
+    assert.equal(host.experimentalGenerateCalls.length, 0);
+    assert.equal(host.dialogState.clearCalls, 3);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("a burst during the incoming message dialog is queued for the next dialog and cannot alter the current textarea", async () => {
+  const { tmp, env } = tempEnv();
+  try {
+    seedSuggestBoard(env.OMP_PROJECT_STATUS_BOARD);
+    const plugin = createTuiPlugin({ env, watch: false });
+    const host = dialogSuggestionHost({ generateTextResult: { text: "" } });
+    await plugin.setup(host.ctx);
+
+    const run = composeCommand(host).run();
+    await waitFor(() => host.dialogState.showCalls === 1 && host.dialogState.shown);
+    const { textarea } = dialogControls(host);
+    host.renderer.currentFocusedEditor = textarea;
+    typeDialogOwner(textarea, "hello");
+    host.injectFocusedText(" Moshi outer message");
+    pressDialogEnter(textarea);
+    pressDialogEnter(textarea);
+    await waitFor(() => host.dialogState.showCalls === 2 && host.dialogState.shown);
+
+    const outer = dialogControls(host);
+    assert.equal(outer.textarea.plainText, "Moshi outer message");
+    host.renderer.currentFocusedEditor = outer.textarea;
+    await waitFor(() => outer.textarea.focused === true);
+    const experimentalBefore = host.experimentalGenerateCalls.length;
+    host.injectFocusedText(" Moshi follow-up during incoming");
+    assert.equal(
+      outer.textarea.plainText,
+      "Moshi outer message",
+      "burst during the message dialog must restore the current message text",
+    );
+    assert.equal(host.sessionPromptCalls.length, 1);
+    const blocked = pressDialogEnter(outer.textarea);
+    assert.equal(blocked.handled, true);
+    assert.equal(host.sessionPromptCalls.length, 1);
+    assert.equal(host.dialogState.showCalls, 2);
+    assert.match(host.toasts.at(-1)?.message ?? "", /Incoming message while composing/);
+
+    pressDialogEnter(outer.textarea);
+    await waitFor(() => host.dialogState.showCalls === 3 && host.dialogState.shown);
+    assert.equal(host.sessionPromptCalls.length, 2);
+    assert.equal(host.sessionPromptCalls[1].text, "Moshi outer message");
+    const followUp = dialogControls(host);
+    assert.equal(followUp.textarea.plainText, "Moshi follow-up during incoming");
+    host.renderer.currentFocusedEditor = followUp.textarea;
+    await waitFor(() => followUp.textarea.focused === true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(
+      host.experimentalGenerateCalls.length,
+      experimentalBefore,
+      "message dialogs must not request compose suggestions",
+    );
+    pressDialogEnter(followUp.textarea);
+
+    const result = await run;
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.incomingMessages, [
+      { sent: true, text: "Moshi outer message" },
+      { sent: true, text: "Moshi follow-up during incoming" },
+    ]);
+    assert.equal(host.sessionPromptCalls.length, 3);
+    assert.match(host.sessionPromptCalls[0].text, /\n\nhello$/);
+    assert.equal(host.sessionPromptCalls[1].text, "Moshi outer message");
+    assert.equal(host.sessionPromptCalls[2].text, "Moshi follow-up during incoming");
+    assert.equal(host.experimentalGenerateCalls.length, experimentalBefore);
+    assert.equal(host.dialogState.clearCalls, 3);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

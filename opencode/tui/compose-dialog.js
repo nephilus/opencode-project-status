@@ -25,7 +25,7 @@ export const COMPOSE_DIALOG_CANCEL_COMMAND_ID = "opencode-project-status.compose
 export const HIJACK_BURST_WINDOW_MS = 250;
 export const HIJACK_BURST_MIN_CHARS = 12;
 export const HIJACK_BLOCKED_MESSAGE =
-  "Incoming message while composing - draft kept; press Enter again to send.";
+  "Incoming message while composing - draft kept; press Enter again to send. It will open when this dialog closes (Esc twice cancels compose).";
 
 export function canUseCustomComposeDialog(context, runtime) {
   const dialog = context?.ui?.dialog;
@@ -178,7 +178,8 @@ export function openComposePromptDialog(context, runtime, options = {}) {
     };
 
     const now = typeof options.now === "function" ? options.now : () => Date.now();
-    let ownerDraft = "";
+    const initialText = typeof options.initialText === "string" ? options.initialText : "";
+    let ownerDraft = initialText;
     let ownerKeyArmed = false;
     let ownerArmToken = 0;
     let lastOwnerKeyAt = 0;
@@ -188,9 +189,37 @@ export function openComposePromptDialog(context, runtime, options = {}) {
     let burstEvents = [];
     let burstBaseDraft = "";
     let restoring = false;
+    // Incoming messages captured from injected bursts during this dialog
+    // session. The dialog keeps the owner draft; after this dialog closes the
+    // caller opens a separate legitimate prompt dialog for each captured
+    // message so a real Moshi message is delivered, not discarded.
+    const incomingMessages = [];
+    let toastShownForCapture = false;
 
     const draftText = () =>
       editor && typeof editor.plainText === "string" ? editor.plainText : "";
+
+    const injectedDelta = (text, base) => {
+      const next = String(text ?? "");
+      const previous = String(base ?? "");
+      if (next === previous) return "";
+      if (next.startsWith(previous)) return next.slice(previous.length).trim();
+      let prefix = 0;
+      while (prefix < next.length && prefix < previous.length && next[prefix] === previous[prefix]) {
+        prefix += 1;
+      }
+      return next.slice(prefix).trim();
+    };
+
+    const recordIncoming = (text) => {
+      const clean = String(text ?? "").trim();
+      if (!clean) return false;
+      if (incomingMessages.length > 0 && incomingMessages[incomingMessages.length - 1] === clean) {
+        return false;
+      }
+      incomingMessages.push(clean);
+      return true;
+    };
 
     const restoreDraft = (text) => {
       if (restoring) return;
@@ -221,6 +250,7 @@ export function openComposePromptDialog(context, runtime, options = {}) {
           variant: "info",
         });
       } catch {}
+      toastShownForCapture = true;
     };
 
     const noteOwnerEdit = () => {
@@ -273,15 +303,23 @@ export function openComposePromptDialog(context, runtime, options = {}) {
         granted || (ownerKeyArmed && time - lastOwnerKeyAt <= HIJACK_BURST_WINDOW_MS);
       ownerKeyArmed = false;
       ownerArmToken += 1;
+      if (!ownerAttributed && text === ownerDraft) {
+        // Programmatic prefill/restore echo with no content difference.
+        return;
+      }
       if (!ownerAttributed) {
         lastChangeInjected = true;
+        const injected = injectedDelta(text, ownerDraft);
+        const captured = injected ? recordIncoming(injected) : false;
         restoreDraft(ownerDraft);
+        if (captured && !toastShownForCapture) notifyHijackBlocked();
         try {
           options.onInput?.();
         } catch {}
         return;
       }
       lastChangeInjected = false;
+      toastShownForCapture = false;
       if (granted) {
         ownerDraft = text;
         burstEvents = [];
@@ -332,7 +370,11 @@ export function openComposePromptDialog(context, runtime, options = {}) {
           dialog.clear();
         } catch {}
       }
-      resolve(result);
+      resolve(
+        incomingMessages.length > 0
+          ? { ...result, incomingMessages: incomingMessages.slice() }
+          : result,
+      );
       return true;
     };
 
@@ -408,9 +450,14 @@ export function openComposePromptDialog(context, runtime, options = {}) {
             burstEvents.length > 0 &&
             time - burstEvents[burstEvents.length - 1].at <= HIJACK_BURST_WINDOW_MS;
           if (lastChangeInjected || pasteBlocked || recentBurst) {
+            let injectedText = "";
             if (recentBurst && !lastChangeInjected && !pasteBlocked) {
+              injectedText = injectedDelta(draftText(), burstBaseDraft);
               ownerDraft = burstBaseDraft;
+            } else {
+              injectedText = injectedDelta(draftText(), ownerDraft);
             }
+            if (injectedText) recordIncoming(injectedText);
             restoreDraft(ownerDraft);
             lastChangeInjected = false;
             pasteBlocked = false;
@@ -419,7 +466,7 @@ export function openComposePromptDialog(context, runtime, options = {}) {
             try {
               options.onInput?.();
             } catch {}
-            notifyHijackBlocked();
+            if (!toastShownForCapture) notifyHijackBlocked();
             return true;
           }
           submit();
@@ -436,6 +483,7 @@ export function openComposePromptDialog(context, runtime, options = {}) {
       onReady: (controls) => {
         editor = controls.textarea;
         setEditor(controls.textarea);
+        if (initialText) restoreDraft(initialText);
         if (typeof options.onReady === "function") options.onReady(controls);
       },
     });
@@ -460,7 +508,8 @@ export function openComposePromptDialog(context, runtime, options = {}) {
       if (settled || !editor || editor.isDestroyed) return;
       try {
         editor.focus?.();
-        editor.gotoLineEnd?.();
+        if (typeof editor.gotoBufferEnd === "function") editor.gotoBufferEnd();
+        else editor.gotoLineEnd?.();
       } catch {}
     }, 1);
   });

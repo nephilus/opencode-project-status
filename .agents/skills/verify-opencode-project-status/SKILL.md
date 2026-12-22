@@ -130,11 +130,14 @@ for structured assertions.
   divider-free white header/heading/name and muted-detail truncated output
   after, plus the fake-host compose dialog hijack guard when driven), assembles
   `verify/summary.txt` from the real logs, captures
-  `visual-proof/sidebar-board.png`, `visual-proof/verify-drive.png`, and
+  `visual-proof/sidebar-board.png`, `visual-proof/verify-drive.png`,
   `visual-proof/hijack-guard.png` (the drive log with the content-burst/Enter
-  guard journey) with `capture-proof terminal`, writes
+  guard journey), and `visual-proof/incoming-message.png` (compose keeps the
+  draft and delivers the Moshi message after close) with
+  `capture-proof terminal`, writes
   `visual-proof/index.md`, and checks PNG magic/size, content-width/no-divider/style
-  limits, truncation/ellipsis, before/after markers, hijack guard, and index.
+  limits, truncation/ellipsis, before/after markers, hijack guard, incoming
+  message proof, and index.
 
 ## Evidence
 
@@ -145,7 +148,7 @@ Under `verification/artifacts/<run-id>/`:
 - `verify/steps.tsv` — timestamp, step name, exit code, exact command for every subprocess.
 - `verify/assertions.log` — every PASS/FAIL assertion with a short detail.
 - `verify/opencode-*.log`, `verify/opencode-installed-files.txt`, `verify/opencode-board-after-*.json` — installed OpenCode server plugin fake-host runs, gating (including real-shaped `chief.json` ended/nextTask denial), command output, uninstall, and board snapshots; `opencode-real-runtime.log` plus `opencode-real-runtime-server.log` record the isolated real OpenCode runtime attempt (sandbox localhost bind denial in this environment).
-- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-status.js`, `verify/opencode-tui-installed-compose.js`, `verify/opencode-tui-installed-tui.js` — installed OpenCode TUI project-status sidebar plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, textarea-only Enter send via `session.prompt`, `COMPOSE_DIALOG_HIJACK` where a simulated host `dialog.prompt.submit` dispatch plus a pushed Moshi dialog interrupt without sending/clearing and keep the draft, `COMPOSE_DIALOG_HIJACK_STACK` where old handlers stay inert after the host stacks a dialog on top, and `COMPOSE_DIALOG_HIJACK_ENTER` / `COMPOSE_DIALOG_HIJACK_OWNER_ENTER` where a focused-textarea content change with no keystroke is stripped, its Enter is blocked with an info toast and no send, and the owner's next Enter sends only the owner draft), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, sidebar host toggle off/on + board toggle off/on/auto-show, styled theme-aware white header/count and category headings with no divider line, tone glyphs/colors, sequential `#<index> <name>` white plain-weight item lines (no per-segment row bold), muted detail with hanging indent, bold header/category headings only, filtered/ordered category groups with hidden operations rows and no per-row blank spacer, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
+- `verify/opencode-tui-*.log`, `verify/opencode-tui-installed-files.txt`, `verify/opencode-tui-installed-status.js`, `verify/opencode-tui-installed-compose.js`, `verify/opencode-tui-installed-tui.js` — installed OpenCode TUI project-status sidebar plugin fake-TUI-host drive (slots, keymap toggle and compose, compose select/arg/prompt-fallback dispatch with `{value,title}` options plus compose dialog suggestions (session model request, cursor ghost overlay, Tab accept) and custom dialog journey (`COMPOSE_DIALOG_*`: relative ghost, Tab/word accept, Esc dismiss without closing, space hides ghost while keeping dialog textarea/static children mounted, textarea-only Enter send via `session.prompt`, `COMPOSE_DIALOG_HIJACK` where a simulated host `dialog.prompt.submit` dispatch plus a pushed Moshi dialog interrupt without sending/clearing and keep the draft, `COMPOSE_DIALOG_HIJACK_STACK` where old handlers stay inert after the host stacks a dialog on top, and `COMPOSE_DIALOG_HIJACK_ENTER` / `COMPOSE_DIALOG_HIJACK_OWNER_ENTER` where a focused-textarea content change with no keystroke is captured, stripped from the draft, its Enter is blocked with an info toast and no send, and the owner's next Enter sends only the owner draft, `COMPOSE_DIALOG_INCOMING_INIT` / `COMPOSE_DIALOG_INCOMING_ENTER` where the captured Moshi message opens in a separate prefilled `Incoming message` dialog after compose closes (focused at end, no suggestions) and Enter sends it as a plain user turn, `COMPOSE_DIALOG_INCOMING_ESC` where Esc cancels the incoming dialog with no send, `COMPOSE_DIALOG_INCOMING_QUEUE` where two bursts queue in order with duplicate dedupe, and `COMPOSE_DIALOG_INCOMING_BURST_DURING` where a burst during the incoming dialog queues for the next dialog without altering the current textarea), to `session.prompt({sessionID,text,delivery:"queue"})` (asserting `session.generate` stays uncalled) and board `metadata.lastDispatch` update, cancel/empty/unmatched-value warning/no-dialog error/non-session/session.prompt-error/missing-prompt behavior, sidebar host toggle off/on + board toggle off/on/auto-show, styled theme-aware white header/count and category headings with no divider line, tone glyphs/colors, sequential `#<index> <name>` white plain-weight item lines (no per-segment row bold), muted detail with hanging indent, bold header/category headings only, filtered/ordered category groups with hidden operations rows and no per-row blank spacer, width re-wrap without content loss, missing-theme fallback, missing/malformed boards, watcher/session refresh), install idempotence, and uninstall cleanup/idempotence.
 - `verify/sidebar-board-render.txt` — synthetic-fixture sidebar board lines at
   live pane widths 28 (usable 26) and 34 (usable 32), before (legacy fixed
   42-column model with divider re-wrapped by host text nodes) and after
@@ -159,6 +162,10 @@ Under `verification/artifacts/<run-id>/`:
 - `visual-proof/hijack-guard.png` — rendered terminal proof of the fake-host
   compose dialog Moshi content-burst/Enter guard journey from
   `verify/opencode-tui-drive.log`.
+- `visual-proof/incoming-message.png` — rendered terminal proof that compose
+  keeps the owner draft and delivers the captured Moshi message in a separate
+  prefilled `Incoming message` dialog after compose closes (Enter sends as a
+  plain user turn, Esc cancels, queue order/dedupe and burst-during-incoming).
 - `visual-proof/verify-drive.png` — rendered terminal proof of real output.
 - `visual-proof/index.md` — file descriptions, capture commands, timestamps, limits.
 
